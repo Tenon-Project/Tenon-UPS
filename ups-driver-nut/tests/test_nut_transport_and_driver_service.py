@@ -21,6 +21,67 @@ routes_mod = load_nut_module("routes")
 init_mod = load_nut_module("__init__")
 
 
+def test_nut_poll_state_recovers_from_target_config_after_cache_loss(nut_env):
+    """recovery=rebuild_from_target_config：缓存丢失后按目标配置重建轮询状态。"""
+    service = driver_mod.NutDriverService(nut_env.ctx)
+    target = contracts.DriverTarget(
+        ups_id=str(uuid.uuid4()),
+        access_mode="host",
+        driver="usbhid-ups",
+        port="auto",
+        poll_interval_seconds=17,
+    )
+    assert service._get_poll_state(target.ups_id) == {}
+
+    service._mark_poll_success(target, now_ts=1000)
+
+    state = service._get_poll_state(target.ups_id)
+    assert state["consecutive_failures"] == 0
+    assert state["last_success_at"] == 1000
+    assert state["next_poll_at"] == 1017
+
+
+def test_nut_node_ops_recovery_requires_redispatch(nut_env):
+    """recovery=re_dispatch_node_action：缓存丢失后状态回到未确认，调用方需重派。"""
+    service = driver_mod.NutDriverService(nut_env.ctx)
+    ups_id = str(uuid.uuid4())
+    service._record_node_operation(
+        request_id="lost-op",
+        action="instcmd",
+        node_uuid="node-1",
+        ups_id=ups_id,
+        action_kind="load.off",
+    )
+    nut_env.ctx.cache.namespace("nut_node_ops").delete(key=CacheKey({"request_id": "lost-op"}))
+
+    assert service.command_status(ups_id=ups_id, request_id="lost-op") == {
+        "confirmed": False,
+        "state": "running",
+    }
+
+
+def test_nut_node_output_recovery_ignores_partial_output(nut_env):
+    """recovery=ignore_partial_output：缺失节点操作时丢弃孤立输出片段。"""
+    service = driver_mod.NutDriverService(nut_env.ctx)
+
+    service.handle_node_output_chunk({
+        "request_id": "missing-op",
+        "stream": "stdout",
+        "text": "device: 1\n",
+    })
+    result = service.handle_node_action_completed(
+        "node-1",
+        {
+            "request_id": "missing-op",
+            "action": "discover",
+            "status": "succeeded",
+            "result": {"enumerated": {}},
+        },
+    )
+
+    assert result["devices"] == []
+
+
 def test_shutdown_requires_authenticated_acceptance_before_offline_confirmation(nut_env, monkeypatch):
     service = driver_mod.NutDriverService(nut_env.ctx)
     node = "node-shutdown"

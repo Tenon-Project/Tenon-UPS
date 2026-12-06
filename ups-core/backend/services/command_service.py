@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from src.plugin_sdk.data import CreateRecord, DataFilter, DataQuery, RecordKey, UpdateRecord
 from src.plugin_sdk.errors import PluginConflictError, PluginPermissionError
+from src.plugin_sdk.services.business_approval import BusinessApprovalRequest
 
 from ..constants import PERM_CONTROL
 from ..serializers import InstcmdInput
@@ -31,6 +32,23 @@ def _fingerprint(payload):
 def _response(action):
     result = _mapping(action.fields["result_json"])
     return {"executionId": str(action.key.id), "accepted": True, "state": action.fields["state"], "approvalId": result.get("approval_id", "")}
+
+
+def _report_approval_result(result, state, action_id):
+    """命令进入终态后向 Guard 回报最终结果；无审批绑定则跳过。"""
+    approval_id = str(_mapping(result).get("approval_id") or "")
+    if not approval_id:
+        return
+    try:
+        from src.plugin_sdk import guard
+
+        guard.report_result(
+            approval_id,
+            ok=state == "succeeded",
+            detail={"state": state, "action_id": str(action_id)},
+        )
+    except Exception:
+        pass
 
 
 def request_command(ctx, *, actor_user_id, ups_id, command, idempotency_key):
@@ -58,8 +76,19 @@ def request_command(ctx, *, actor_user_id, ups_id, command, idempotency_key):
         raise UpsActionNotSupportedError("请输入有效的二次验证码")
     approval = {}
     if not command.command.startswith("beeper."):
-        decision = ctx.approval.request_decision("UPS 供电控制审批", payload, idempotency_key=f"command:{operation_key}")
-        approval = {"approval_id": decision["approval_id"], "approval_fingerprint": fingerprint}
+        decision = ctx.business_approval.request(
+            BusinessApprovalRequest(
+                kind="power_control",
+                operation="ups.power_control",
+                resource_id=ups_id,
+                requester_user_id=actor_user_id,
+                reason="UPS 供电控制审批",
+                idempotency_token=f"command:{operation_key}",
+                pending_context={**payload, "action_id": str(key.id)},
+                risk="high",
+            )
+        )
+        approval = {"approval_id": decision.approval_id, "approval_fingerprint": fingerprint}
     try:
         action = ctx.data.repository("ActionExecution").create(CreateRecord({"ups_id": ups_id, "action_kind": "manual_command", "actor_user_id": actor_user_id, "state": "pending" if approval else "scheduled", "payload_json": {**payload, "fingerprint": fingerprint, "idempotency_key": idempotency_key}, "result_json": approval}), idempotency_key="manual:" + operation_key, key=key)
     except PluginConflictError:
@@ -99,6 +128,7 @@ def execute_command_worker(ctx, payload):
                     if isinstance(reply, dict) and reply.get("confirmed") is True and reply.get("state") in {"succeeded", "failed"}:
                         state = reply["state"]
                         ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": state, "error_message": "" if state == "succeeded" else "command_execution_failed"}), expected_version=action.version)
+                        _report_approval_result(result, state, action.key.id)
                         return {"executed": False, "state": state}
             except Exception:
                 pass
@@ -111,6 +141,7 @@ def execute_command_worker(ctx, payload):
                 ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": "failed", "error_message": "command_execution_unconfirmed"}), expected_version=action.version)
             except PluginConflictError:
                 pass
+            _report_approval_result(result, "failed", action.key.id)
         return {"executed": False}
     if action.fields["state"] not in {"pending", "scheduled"}:
         return {"executed": False}
@@ -118,15 +149,18 @@ def execute_command_worker(ctx, payload):
     fingerprint = _fingerprint({key: data[key] for key in ("ups_id", "command", "params", "actor_user_id")})
     if data.get("fingerprint") != fingerprint or action.fields["state"] == "pending" and result.get("approval_fingerprint") != fingerprint:
         ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": "failed", "error_message": "approval_scope_changed"}), expected_version=action.version)
+        _report_approval_result(result, "failed", action.key.id)
         return {"executed": False}
     if not ctx.permissions.check(int(data["actor_user_id"]), PERM_CONTROL):
         ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": "failed", "error_message": "permission_revoked"}), expected_version=action.version)
+        _report_approval_result(result, "failed", action.key.id)
         return {"executed": False}
     if action.fields["state"] == "pending":
-        decision = ctx.approval.get_decision(result["approval_id"])
-        if decision["status"] != "approved":
-            if decision["status"] in {"rejected", "denied", "expired", "cancelled"}:
+        decision = ctx.business_approval.status(result["approval_id"])
+        if decision.status != "approved":
+            if decision.status in {"rejected", "denied", "expired", "cancelled"}:
                 ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": "failed", "error_message": "approval_rejected"}), expected_version=action.version)
+                _report_approval_result(result, "failed", action.key.id)
             return {"executed": False}
     try:
         action = ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": "running", "result_json": {**result, "deadline": time.time() + COMMAND_TIMEOUT_SECONDS}}), expected_version=action.version)
@@ -144,4 +178,6 @@ def execute_command_worker(ctx, payload):
         ctx.data.repository("ActionExecution").update(action.key, UpdateRecord({"state": state, "error_message": str(result.get("error_code", "command_execution_failed")) if state == "failed" else "", "result_json": {**_mapping(action.fields["result_json"]), **result}}), expected_version=action.version)
     except PluginConflictError:
         return {"executed": False}
+    if state in {"succeeded", "failed"}:
+        _report_approval_result(result, state, action.key.id)
     return {"executed": True, "state": state}

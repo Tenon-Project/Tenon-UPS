@@ -26,6 +26,7 @@ from src.plugin_sdk.data import (
 )
 from src.plugin_sdk.host_process import HostManagedProcessExecRequest
 from src.plugin_sdk.errors import PluginConflictError, PluginNotFoundError
+from src.plugin_sdk.services.business_approval import BusinessApprovalRequest
 from src.plugin_sdk.system.node_maintenance import BackgroundMaintenanceRequest
 from src.plugin_sdk.logger import Log
 
@@ -50,7 +51,7 @@ from ..constants import (
     POLICY_VERSION_SETTING_KEY,
     SECRET_NAMESPACE,
 )
-from ..contracts.driver_port import DriverInstcmdRequest, DriverTarget, UpsTelemetrySnapshot
+from ..contracts.driver_port import DriverInstcmdRequest, UpsTelemetrySnapshot
 from ..contracts.status import ParsedUpsStatus, UpsConnectionState, UpsSummaryStatus
 from ..serializers import (
     OfflineRunReportInput,
@@ -83,6 +84,27 @@ def _load_json(raw: object, default: object) -> object:
         except ValueError:
             return default
     return default
+
+
+def _report_approval_result(action: RecordDTO, state: str) -> None:
+    """保护动作进入终态后向 Guard 回报最终结果。"""
+    fields = action.fields
+    result = _load_json(fields.get("result_json"), {})
+    if not isinstance(result, dict):
+        return
+    approval_id = str(result.get("approval_id") or "")
+    if not approval_id:
+        return
+    try:
+        from src.plugin_sdk import guard
+
+        guard.report_result(
+            approval_id,
+            ok=state in {"succeeded", "skipped"},
+            detail={"state": state, "action_id": str(action.key.id)},
+        )
+    except Exception:
+        pass
 
 
 def _iso_or_none(value: object) -> str | None:
@@ -780,8 +802,8 @@ def _execute_single_action(
             return ("failed", str(exc), {})
         raw_args = action_params.get("args")
         args_tuple = tuple(str(a) for a in raw_args) if isinstance(raw_args, (list, tuple)) else ()
-        host_proc = getattr(ctx, "host_process", None)
-        if host_proc is not None and callable(getattr(host_proc, "exec_once", None)):
+        host_proc = ctx.host_process
+        if host_proc is not None:
             try:
                 runtimes = host_proc.list_runtimes()
                 rt_meta = runtimes[0] if runtimes else {}
@@ -1081,11 +1103,22 @@ def _execute_due_actions_for_run(
                     if isinstance(result, dict) and result.get("approval_id"):
                         if result.get("approval_fingerprint") != fingerprint:
                             raise UpsConflictError("approval_scope_changed")
-                        decision = ctx.approval.get_decision(str(result["approval_id"]))
+                        decision = ctx.business_approval.status(str(result["approval_id"]))
                     else:
-                        decision = ctx.approval.request_decision("UPS 保护动作审批", approval_payload, idempotency_key=f"ups:{run_id}:{aid}")
-                        result = {"approval_id": decision["approval_id"], "approval_fingerprint": fingerprint}
-                    status = decision.get("status")
+                        decision = ctx.business_approval.request(
+                            BusinessApprovalRequest(
+                                kind="protection_action",
+                                operation="ups.protection_action",
+                                resource_id=ups_id,
+                                requester_user_id=0,
+                                reason="UPS 保护动作审批",
+                                idempotency_token=f"ups:{run_id}:{aid}",
+                                pending_context=approval_payload,
+                                risk="high",
+                            )
+                        )
+                        result = {"approval_id": decision.approval_id, "approval_fingerprint": fingerprint}
+                    status = decision.status
                     next_state = "scheduled" if status == "approved" else "failed" if status in {"rejected", "denied", "expired", "cancelled"} else "pending"
                     act = ctx.data.repository("ActionExecution").update(act.key, UpdateRecord({"state": next_state, "result_json": result}), expected_version=act.version)
                     st = next_state
@@ -1210,6 +1243,13 @@ def _execute_due_actions_for_run(
             EVENT_PROTECTION_COMPLETED,
             {"run_id": run_id, "ups_id": ups_id, "state": final_run_state},
         )
+    updated_action_ids = {str(key.id) for key, _version, _state, _error, _result in executed_updates}
+    for action in refreshed_actions:
+        if str(action.key.id) not in updated_action_ids:
+            continue
+        state = str(action.fields.get("state") or "")
+        if state in {"succeeded", "failed", "skipped", "cancelled"}:
+            _report_approval_result(action, state)
 
 
 def evaluate_protection_on_snapshot(
@@ -1604,7 +1644,6 @@ def sync_protection_policy_snapshots(
     target_node_uuid: str = "",
 ) -> dict[str, object]:
     """生成并签名下发保护策略快照（强制 guard 阈值早于 NUT LB 阈值）。"""
-    devices = read_all(ctx.data.repository("UpsDevice"), DataQuery(page=1, page_size=100)).records
     conns = read_all(ctx.data.repository("UpsConnection"), DataQuery(page=1, page_size=100)).records
     caps = read_all(ctx.data.repository("UpsCapability"), DataQuery(page=1, page_size=100)).records
     feeds = read_all(ctx.data.repository("PowerFeed"), DataQuery(page=1, page_size=100)).records
@@ -1612,7 +1651,6 @@ def sync_protection_policy_snapshots(
     policies = read_all(ctx.data.repository("ProtectionPolicy"), DataQuery(filters=(DataFilter("enabled", "eq", True),), page=1, page_size=200)).records
     rules_all = read_all(ctx.data.repository("PolicyRule"), DataQuery(filters=(DataFilter("enabled", "eq", True),), page=1, page_size=100)).records
 
-    device_map = {str(d.key.id): d for d in devices}
     conn_map = {str(c.fields.get("ups_id") or ""): c for c in conns if c.fields.get("ups_id")}
     cap_map = {str(c.fields.get("ups_id") or ""): c for c in caps if c.fields.get("ups_id")}
     req_map = {str(r.fields.get("node_uuid") or ""): r for r in reqs if r.fields.get("node_uuid")}

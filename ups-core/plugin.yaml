@@ -5,7 +5,7 @@ version: 1.0.0
 author: Tenon
 description: UPS 设备监控、状态解析、能力管理、事件联动与电源保护编排核心
 api_version: 2
-sdk_version: "^3.0"
+sdk_version: "^4.0"
 icon: mdi-battery-charging-high
 test_placement: plugin_only
 
@@ -17,7 +17,29 @@ i18n:
     name: UPS Power Management Core
     description: UPS monitoring, status parsing, capability management, event correlation, and power protection core
 
+guard:
+  kinds:
+    - id: power_control
+      label: { zh-CN: UPS 供电控制, en: UPS power control }
+      payload_schema: contracts/guard/business_approval.schema.json
+      base_risk: high
+      scope_kind: system
+      grant_match_fields: [operation, resource_id]
+    - id: protection_action
+      label: { zh-CN: UPS 保护动作, en: UPS protection action }
+      payload_schema: contracts/guard/business_approval.schema.json
+      base_risk: high
+      scope_kind: system
+      grant_match_fields: [operation, resource_id]
+
 permissions:
+  - permission: plugin.guard.kind
+    purpose:
+      zh-CN: 声明 UPS 供电控制与保护动作的业务审批类型
+      en: Declare Guard kinds for UPS power control and protection actions
+    effect:
+      zh-CN: 类型名由宿主补全为 plugin:ups-core/<kind>，执行器经插件沙箱调用
+      en: Host prefixes kinds as plugin:ups-core/<kind>; executors run inside the plugin sandbox
   - permission: plugin.secret.delegate
     purpose:
       zh-CN: 为已授权驱动签发短期 UPS 凭据委托
@@ -39,20 +61,6 @@ permissions:
     effect:
       zh-CN: 仅连接已声明管理网段的 UDP 623 端口
       en: Connect only to UDP port 623 in declared management subnets
-  - permission: plugin.approval.request
-    purpose:
-      zh-CN: 为保护动作与供电控制发起审批
-      en: Request approval for protection actions and power control
-    effect:
-      zh-CN: 审批绑定操作用户、资源和参数，批准后才允许执行
-      en: Bind approvals to user, resource and parameters before execution
-  - permission: plugin.approval.read
-    purpose:
-      zh-CN: 读取本插件发起的审批结果
-      en: Read decisions for this plugin's approval requests
-    effect:
-      zh-CN: 后台任务按批准、拒绝或过期结果推进动作
-      en: Background tasks advance actions according to approval decisions
   - permission: auth.two_factor
     purpose:
       zh-CN: 校验手动控制操作的二次验证码

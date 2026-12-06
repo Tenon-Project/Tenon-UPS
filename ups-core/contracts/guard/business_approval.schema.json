@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "operation",
+    "resource_id",
+    "owner_plugin_id",
+    "requester_user_id",
+    "idempotency_token",
+    "payload_digest",
+    "context"
+  ],
+  "properties": {
+    "operation": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "resource_id": { "type": "string", "maxLength": 255 },
+    "owner_plugin_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "requester_user_id": { "type": "integer", "minimum": 0 },
+    "idempotency_token": { "type": "string", "maxLength": 255 },
+    "payload_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "context": { "type": "object" }
+  },
+  "additionalProperties": false
+}

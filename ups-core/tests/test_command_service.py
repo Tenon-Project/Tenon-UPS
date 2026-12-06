@@ -72,7 +72,7 @@ def test_request_requires_control_and_approval_capability(ups_host, monkeypatch)
         denied.setattr(type(ctx.permissions), "check", lambda *_a, **_kw: False)
         with pytest.raises(PluginPermissionError):
             request(ctx, uid)
-    monkeypatch.setattr(type(ctx.approval), "request_decision", lambda *_a, **_kw: (_ for _ in ()).throw(PluginPermissionError("approval capability denied")))
+    monkeypatch.setattr(type(ctx.business_approval), "request", lambda *_a, **_kw: (_ for _ in ()).throw(PluginPermissionError("approval capability denied")))
     with pytest.raises(PluginPermissionError):
         request(ctx, uid)
     assert ctx.data.repository("ActionExecution").list(DataQuery()).total == 0

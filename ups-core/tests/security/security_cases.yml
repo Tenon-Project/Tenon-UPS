@@ -1,0 +1,27 @@
+version: 1
+mappings:
+  - test_id: plugins.ups-core.tests.test_security_and_idor
+    surfaces: [plugin, api, database]
+    entrypoints: [plugins/ups-core/backend/services/device_service.py, plugins/ups-core/backend/routes.py]
+    attack_types: [authorization, idor, validation, privilege_escalation]
+    matrix_refs: [ups_core.device_credential_and_rbac_boundary]
+  - test_id: plugins.ups-core.tests.test_health_and_testing
+    surfaces: [plugin, database, worker]
+    entrypoints: [plugins/ups-core/backend/services/health_service.py]
+    attack_types: [validation, information_disclosure]
+    matrix_refs: [ups_core.health_and_automated_testing]
+  - test_id: plugins.ups-core.tests.test_recovery_service
+    surfaces: [plugin, worker, database, node]
+    entrypoints: [plugins/ups-core/backend/services/recovery_service.py]
+    attack_types: [replay, recovery, race]
+    matrix_refs: [ups_core.recovery_and_control_execution]
+  - test_id: plugins.ups-core.tests.test_command_service
+    surfaces: [plugin, worker, database, node]
+    entrypoints: [plugins/ups-core/backend/services/command_service.py]
+    attack_types: [authorization, replay, race, validation]
+    matrix_refs: [ups_core.recovery_and_control_execution]
+  - test_id: plugins.ups-core.tests.test_topology_and_policy
+    surfaces: [plugin, database, worker]
+    entrypoints: [plugins/ups-core/backend/services/policy_engine.py, plugins/ups-core/backend/services/topology_service.py]
+    attack_types: [authorization, validation, replay]
+    matrix_refs: [ups_core.topology_and_protection_policy]

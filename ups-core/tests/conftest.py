@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 import sys
+import uuid
 
 import pytest
 import yaml
@@ -149,12 +150,54 @@ class InMemoryTelemetryClient:
         return tuple(rows)
 
 
+class FakeBusinessApprovalClient:
+    """用网关审批表模拟 Guard 业务审批，保持插件单测可观察状态。"""
+
+    def __init__(self, gateway) -> None:
+        self._gateway = gateway
+
+    def request(self, request):
+        from src.plugin_sdk.services.business_approval import BusinessApprovalDecision
+
+        approval_id = str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"ups:{request.operation}:{request.idempotency_token}:{len(self._gateway.approvals)}",
+            )
+        )
+        self._gateway.approvals[approval_id] = {
+            "approval_id": approval_id,
+            "subject": request.reason,
+            "payload": dict(request.pending_context),
+            "requester_user_id": request.requester_user_id,
+            "idempotency_key": request.idempotency_token,
+            "status": "pending",
+        }
+        return BusinessApprovalDecision(approval_id=approval_id, status="pending")
+
+    def status(self, approval_id, **_kwargs):
+        from src.plugin_sdk.services.business_approval import BusinessApprovalDecision
+
+        row = self._gateway.approvals.get(str(approval_id))
+        if row is None:
+            return BusinessApprovalDecision(
+                approval_id=str(approval_id),
+                status="unavailable",
+                reason="approval missing",
+            )
+        return BusinessApprovalDecision(
+            approval_id=str(approval_id),
+            status=str(row.get("status") or "missing"),
+        )
+
+
 class ContextWrapper:
     """包装 FakeHost 的 PluginContext，补充测试用 `telemetry`、`plugins.trigger_hook` 与 `nodes`。"""
 
     def __init__(self, host: FakeHost, *, hook_responses: dict[str, list[object]] | None = None) -> None:
         self.host = host
         self._base_ctx: PluginContext = host.context()
+        self.business_approval = FakeBusinessApprovalClient(host.gateway)
         self.telemetry = InMemoryTelemetryClient()
         self._hook_responses = hook_responses or {}
         self.visible_nodes = [

@@ -670,13 +670,17 @@ class NutDriverService:
             self._ctx.cache.namespace("nut_node_ops").set(key=CacheKey({"request_id": request_id}), value={**dict(op_meta), "confirmed": state != "running", "state": state, "shutdown_accepted": shutdown_accepted}, ttl_seconds=3600)
             return {"request_id": request_id, "state": state}
         if action == "discover":
-            buffered = (
-                self._ctx.cache.namespace("nut_node_output").get(
-                    key=CacheKey({"request_id": request_id, "stream": "stdout"}),
-                    default="",
+            # 操作记录缺失时视为孤立/部分输出：recovery=ignore_partial_output，
+            # 只采用本次回执里的结构化枚举结果。
+            buffered = ""
+            if isinstance(op_meta, Mapping) and op_meta.get("action") == "discover":
+                buffered = (
+                    self._ctx.cache.namespace("nut_node_output").get(
+                        key=CacheKey({"request_id": request_id, "stream": "stdout"}),
+                        default="",
+                    )
+                    or ""
                 )
-                or ""
-            )
             scanner_devices = parse_nut_scanner_output(
                 str(buffered),
                 access_mode="node",

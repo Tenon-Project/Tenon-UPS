@@ -7,6 +7,8 @@ from src.plugin_sdk.runtime import get_context
 
 from . import hooks  # noqa: F401
 from . import routes  # noqa: F401
+if str(__package__ or "").startswith("plugins."):
+    from . import guard_handlers  # noqa: F401
 from . import health_routes
 from .constants import VALIDITY_SWEEP_TASK_TYPE, DAILY_HEALTH_SCAN_TASK_TYPE, SCHEDULED_TEST_SWEEP_TASK_TYPE, TEST_EXECUTION_TASK_TYPE
 from .plugin_app import plugin

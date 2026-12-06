@@ -1,0 +1,12 @@
+version: 1
+mappings:
+  - test_id: plugins.ups-driver-nut.tests.test_ups_guard_and_fault_injection
+    surfaces: [plugin, node, worker, process]
+    entrypoints: [plugins/ups-driver-nut/backend/driver_service.py, plugins/ups-driver-nut/backend/hooks.py]
+    attack_types: [isolation, privilege_escalation, validation, recovery]
+    matrix_refs: [ups_driver_nut.config_and_sandbox_isolation]
+  - test_id: plugins.ups-driver-nut.tests.test_config_and_scanner
+    surfaces: [plugin, node, file]
+    entrypoints: [plugins/ups-driver-nut/backend/driver_service.py, plugins/ups-driver-nut/backend/nut_transport.py]
+    attack_types: [isolation, validation, information_disclosure]
+    matrix_refs: [ups_driver_nut.config_and_sandbox_isolation]
