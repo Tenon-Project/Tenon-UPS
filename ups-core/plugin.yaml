@@ -1,0 +1,1066 @@
+id: ups-core
+group: ups
+name: UPS 电源管理核心
+version: 1.0.0
+author: Tenon
+description: UPS 设备监控、状态解析、能力管理、事件联动与电源保护编排核心
+api_version: 2
+sdk_version: "^3.0"
+icon: mdi-battery-charging-high
+test_placement: plugin_only
+
+i18n:
+  zh-CN:
+    name: UPS 电源管理核心
+    description: UPS 设备监控、状态解析、能力管理、事件联动与电源保护编排核心
+  en:
+    name: UPS Power Management Core
+    description: UPS monitoring, status parsing, capability management, event correlation, and power protection core
+
+permissions:
+  - permission: plugin.secret.delegate
+    purpose:
+      zh-CN: 为已授权驱动签发短期 UPS 凭据委托
+      en: Issue short-lived UPS secret delegations to authorized drivers
+    effect:
+      zh-CN: 保留源凭据，委托仅限匹配 UPS 的驱动且两分钟内有效
+      en: Retain source secrets and restrict delegations to the matching driver for two minutes
+  - permission: host.process.managed
+    purpose:
+      zh-CN: 在独立 worker 执行网络唤醒、IPMI 开机与管理员白名单 Hook
+      en: Execute WoL, IPMI power-on and admin-whitelisted hooks in dedicated workers
+    effect:
+      zh-CN: 电源接口仅允许查询和开机，Hook 仅允许已登记绝对路径且禁止 shell
+      en: Power interfaces allow status and power-on; hooks require registered absolute paths without shell
+  - permission: network.access
+    purpose:
+      zh-CN: 访问已配置的管理网络 BMC
+      en: Access configured management-network BMCs
+    effect:
+      zh-CN: 仅连接已声明管理网段的 UDP 623 端口
+      en: Connect only to UDP port 623 in declared management subnets
+  - permission: plugin.approval.request
+    purpose:
+      zh-CN: 为保护动作与供电控制发起审批
+      en: Request approval for protection actions and power control
+    effect:
+      zh-CN: 审批绑定操作用户、资源和参数，批准后才允许执行
+      en: Bind approvals to user, resource and parameters before execution
+  - permission: plugin.approval.read
+    purpose:
+      zh-CN: 读取本插件发起的审批结果
+      en: Read decisions for this plugin's approval requests
+    effect:
+      zh-CN: 后台任务按批准、拒绝或过期结果推进动作
+      en: Background tasks advance actions according to approval decisions
+  - permission: auth.two_factor
+    purpose:
+      zh-CN: 校验手动控制操作的二次验证码
+      en: Verify two-factor codes for manual control
+    effect:
+      zh-CN: 已启用二次验证的用户控制 UPS 前必须验证
+      en: Users with two-factor authentication must verify before UPS control
+  - permission: api.route
+    purpose:
+      zh-CN: 注册 UPS 管理 HTTP API 路由
+      en: Register UPS management HTTP API routes
+    effect:
+      zh-CN: 管理端可读取与管理 UPS 设备、连接、能力与事件
+      en: Admin UI can view and manage UPS devices, connections, capabilities, and events
+  - permission: permission.define
+    purpose:
+      zh-CN: 定义 UPS 查看、运维、控制与策略权限
+      en: Define UPS view, operate, control, and policy permissions
+    effect:
+      zh-CN: 权限组可细粒度分配 UPS 只读、配置、瞬间控制与保护策略权限
+      en: Permission groups can finely grant UPS read, operate, control, and policy permissions
+  - permission: audit.define
+    purpose:
+      zh-CN: 注册 UPS 管理与控制审计动作
+      en: Register UPS management and control audit actions
+    effect:
+      zh-CN: 审计日志可识别 UPS 设备变更、能力探测、控制指令与告警事件
+      en: Audit logs recognize UPS changes, capability refreshes, commands, and alert events
+  - permission: audit.write
+    purpose:
+      zh-CN: 写入 UPS 操作审计记录
+      en: Write UPS operation audit logs
+    effect:
+      zh-CN: 记录 UPS 接入配置、删除、能力刷新与控制指令审计摘要（不含明文凭据）
+      en: Record audit summaries for UPS config changes, deletions, capability refreshes, and commands without plaintext credentials
+  - permission: plugin.api
+    purpose:
+      zh-CN: 暴露 UPS 跨插件 API 供驱动与厂商插件注册及上报快照
+      en: Expose UPS cross-plugin APIs for driver and vendor plugins
+    effect:
+      zh-CN: 接收驱动快照/能力/发现结果上报、厂商画像注册，并调用已声明驱动插件
+      en: Receive driver snapshots/capabilities/discovery reports, vendor registrations, and invoke declared driver plugins
+  - permission: plugin.hook
+    purpose:
+      zh-CN: 通过 Hook 查询已启用的厂商与驱动适配插件
+      en: Query enabled vendor and driver adapter plugins via hooks
+    effect:
+      zh-CN: 按厂商身份匹配驱动参数模板与 quirks，向驱动插件下发配置与控制指令
+      en: Match driver templates and quirks by vendor identity and dispatch driver operations
+  - permission: plugin.secret.write
+    purpose:
+      zh-CN: 托管 UPS SNMP 与 NUT 访问凭据
+      en: Store UPS SNMP and NUT access credentials
+    effect:
+      zh-CN: 明文凭据仅写入宿主加密 Secret 端口，数据库与日志仅保留脱敏引用
+      en: Plaintext credentials enter only the host encrypted Secret port; database and logs keep masked references only
+  - permission: plugin.secret.read
+    purpose:
+      zh-CN: 预留运行时向驱动插件委托或验证 Secret 引用
+      en: Reserve runtime secret verification for driver operations
+    effect:
+      zh-CN: 永不向前端或 API 响应返回明文凭据
+      en: Never returns plaintext secrets to frontend or API responses
+  - permission: plugin.telemetry.read
+    purpose:
+      zh-CN: 读取 UPS 24 小时及历史遥测趋势曲线
+      en: Query UPS 24-hour and historical telemetry trends
+    effect:
+      zh-CN: 仅读取 st_plugin_metric 中归属于本插件的 UPS 指标流
+      en: Reads only UPS metric streams owned by this plugin in st_plugin_metric
+  - permission: plugin.telemetry.write
+    purpose:
+      zh-CN: 将 UPS 电量、负载、电压、温度与续航采样写入 st_plugin_metric
+      en: Write UPS battery, load, voltage, temperature, and runtime metrics to st_plugin_metric
+    effect:
+      zh-CN: 宿主自动绑定 ups-core 命名空间与 ups_metrics 流
+      en: Host binds ups-core namespace and ups_metrics stream automatically
+  - permission: plugin.realtime.publish
+    purpose:
+      zh-CN: 向浏览器推送 UPS 实时状态与告警变更 SSE 流
+      en: Push real-time UPS status and alert changes to browser via SSE
+    effect:
+      zh-CN: 仅向 plugin/ups-core/* 命名空间发布脱敏状态变更
+      en: Publishes redacted state updates only under plugin/ups-core/* streams
+  - permission: cache.read
+    purpose:
+      zh-CN: 读取 UPS 实时状态缓存快照
+      en: Read cached UPS live state snapshots
+    effect:
+      zh-CN: 加速列表与详情实时指标读取，缓存丢失时自动从仓储重建
+      en: Accelerates list/detail live metrics reads and rebuilds from repository on miss
+  - permission: cache.write
+    purpose:
+      zh-CN: 写入 UPS 实时状态缓存（TTL 为 3 倍采集周期）
+      en: Write UPS live state cache with TTL equal to 3x poll interval
+    effect:
+      zh-CN: 仅写入 ups_live_state 与 ups_discovery_results 命名空间
+      en: Writes only to ups_live_state and ups_discovery_results namespaces
+  - permission: event.publish
+    purpose:
+      zh-CN: 发布 UPS 状态变化、通信异常与保护触发事件
+      en: Publish UPS state transitions, communication alerts, and protection events
+    effect:
+      zh-CN: 供节点管理、电源保护或外部联动插件订阅
+      en: Consumed by node management, protection policies, or integration plugins
+  - permission: event.subscribe
+    purpose:
+      zh-CN: 订阅插件加载与驱动遥测事件
+      en: Subscribe to plugin lifecycle and driver telemetry events
+    effect:
+      zh-CN: 在驱动/厂商插件启用或卸载时同步更新可用能力
+      en: Updates available drivers and vendor profiles on plugin lifecycle changes
+  - permission: worker.handler
+    purpose:
+      zh-CN: 注册 UPS 有效性巡检与超时收敛后台任务处理器
+      en: Register UPS validity check and stale convergence worker handlers
+    effect:
+      zh-CN: 在受控沙箱队列中执行定时状态检查
+      en: Runs periodic validity checks inside the sandboxed worker queue
+  - permission: worker.enqueue
+    purpose:
+      zh-CN: 接收宿主调度器投递的 UPS 有效性检查任务
+      en: Enqueue UPS validity check tasks from host scheduler
+    effect:
+      zh-CN: 周期任务通过宿主 worker 队列执行
+      en: Scheduled work runs through the host-managed worker queue
+  - permission: plugin.scheduler.register
+    purpose:
+      zh-CN: 注册 UPS 连接有效性巡检周期任务
+      en: Register UPS connection validity sweep schedule
+    effect:
+      zh-CN: 定期判定超过 3×poll_interval 未上报的 UPS 为 stale 并生成告警事件
+      en: Marks UPS connections stale when silent beyond 3x poll_interval and emits alert events
+  - permission: plugin.scheduler.manage
+    purpose:
+      zh-CN: 管理本插件周期巡检任务
+      en: Manage own scheduled validity tasks
+    effect:
+      zh-CN: 可重置或注销 ups-core 自有调度任务
+      en: Can reset or unregister ups-core own scheduled jobs
+  - permission: notification.send
+    purpose:
+      zh-CN: 发送 UPS 断电、低电量与通信失联告警通知
+      en: Send UPS on-battery, low-battery, and communication alert notifications
+    effect:
+      zh-CN: 经宿主消息中心与 ups-core.alert 分类投递通知
+      en: Delivers notifications via host message center under ups-core.alert category
+  - permission: setting.define
+    purpose:
+      zh-CN: 声明 UPS 默认采集周期与告警阈值设置
+      en: Define UPS default poll interval and alert threshold settings
+    effect:
+      zh-CN: 管理员可在系统设置调整默认采样间隔与健康评分阈值
+      en: Admins can tune default poll interval and alert thresholds in settings
+  - permission: setting.read
+    purpose:
+      zh-CN: 读取 UPS 默认配置项
+      en: Read UPS default settings
+    effect:
+      zh-CN: 创建设备或执行有效性判定时读取默认参数
+      en: Reads defaults during device creation and validity evaluation
+  - permission: setting.write
+    purpose:
+      zh-CN: 持久化单调递增的保护策略快照版本号
+      en: Persist monotonically increasing protection policy snapshot version
+    effect:
+      zh-CN: 仅更新 ups-core 自有策略版本号设置项
+      en: Updates only ups-core own policy snapshot version setting
+  - permission: frontend.page
+    purpose:
+      zh-CN: 注册 UPS 设备管理页面
+      en: Register UPS management page
+    effect:
+      zh-CN: 插件启用后在运维中心菜单显示 UPS 管理入口
+      en: Adds UPS Management menu entry under Operations after enablement
+  - permission: frontend.dashboard
+    purpose:
+      zh-CN: 注册仪表盘异常 UPS 摘要小组件
+      en: Register dashboard abnormal UPS summary widget
+    effect:
+      zh-CN: 仪表盘展示 UPS 总数、电池供电与异常设备摘要
+      en: Dashboard displays UPS counts, on-battery, and abnormal device summary
+
+permission_items:
+  - permission: view
+    translate: 查看 UPS 设备
+    description:
+      zh-CN: 查看 UPS 列表、实时状态、趋势曲线、连接状态、能力及告警事件
+      en: View UPS devices, live metrics, trends, connections, capabilities, and events
+    risk_level: read
+    label:
+      zh-CN: 查看 UPS 设备
+      en: View UPS
+      ja: UPS を表示
+      zh-TW: 查看 UPS 裝置
+  - permission: operate
+    translate: 管理 UPS 设备与接入
+    description:
+      zh-CN: 添加、编辑、删除 UPS 设备及接入配置，刷新能力与处理告警确认
+      en: Add, edit, delete UPS devices and connections, refresh capabilities, and acknowledge events
+    risk_level: write
+    label:
+      zh-CN: 管理 UPS 设备与接入
+      en: Operate UPS
+      ja: UPS と接続を管理
+      zh-TW: 管理 UPS 裝置與連線
+  - permission: control
+    translate: 执行 UPS 控制指令
+    description:
+      zh-CN: 执行 UPS 瞬间控制命令（蜂鸣器、自检、负载断电/重启等）与可写变量修改
+      en: Execute UPS instant commands (beeper, self-test, outlet/load control) and writable variable updates
+    risk_level: critical
+    label:
+      zh-CN: 执行 UPS 控制指令
+      en: Control UPS
+      ja: UPS 制御を実行
+      zh-TW: 執行 UPS 控制命令
+  - permission: policy
+    translate: 管理 UPS 电源保护策略
+    description:
+      zh-CN: 配置供电拓扑关系、节点电源依赖与自动断电保护策略
+      en: Configure power feeds, node power requirements, and automatic protection policies
+    risk_level: admin
+    label:
+      zh-CN: 管理 UPS 电源保护策略
+      en: Manage UPS Policies
+      ja: UPS 保護ポリシーを管理
+      zh-TW: 管理 UPS 電源保護策略
+
+system_services:
+  node_maintenance:
+    - operation: mode.background
+      purpose:
+        zh-CN: 后台阻止节点新任务并等待已有工作负载排空，恢复后释放本插件维护租约
+        en: Drain workloads under plugin-owned background maintenance leases
+  users:
+    - operation: profile.read
+      purpose:
+        zh-CN: 读取当前最终用户身份与超级管理员标识
+        en: Read current final-user profile and superuser status
+    - operation: summaries.read
+      purpose:
+        zh-CN: 展示 UPS 事件确认人及操作人摘要
+        en: Display operator summaries on UPS events and maintenance records
+    - operation: visible.list
+      purpose:
+        zh-CN: 解析 UPS 告警通知接收人列表
+        en: Resolve UPS alert notification recipients
+  nodes:
+    - operation: count.read
+      purpose:
+        zh-CN: 确认恢复节点与依赖节点实际重新上线
+        en: Confirm restored nodes and their dependencies are online
+    - operation: visible.list
+      purpose:
+        zh-CN: 读取节点选择器与受影响关联节点摘要
+        en: List visible nodes for access point selection and power-feed association
+
+network:
+  egress:
+    - name: bmc
+      hosts: ["10.*", "192.168.*", "172.1[6-9].*", "172.2[0-9].*", "172.3[01].*"]
+      ports: [623]
+      allow_private_network: true
+      purpose: 访问管理员配置的私有管理网络 BMC
+
+message_categories:
+  - id: alert
+    label: UPS 电源告警
+    description: UPS 断电、低电量、过载、通信失联与恢复告警
+    icon: mdi-battery-alert-variant-outline
+    color: warning
+    order: 45
+
+telemetry_write:
+  - stream: ups_metrics
+
+telemetry_access:
+  - super_table: st_plugin_metric
+    scope: own_plugin
+
+cache_namespaces:
+  - name: ups_live_state
+    operations: [get, set, delete]
+    key_fields:
+      - name: ups_id
+        type: uuid
+    default_ttl_seconds: 30
+    max_ttl_seconds: 10800
+    max_value_bytes: 65536
+    sensitive: false
+    loss_tolerance: recoverable
+    recovery: rebuild_ups_live_state_from_repository
+  - name: ups_discovery_results
+    operations: [get, set, delete]
+    key_fields:
+      - name: request_id
+        type: str
+        max_length: 128
+    default_ttl_seconds: 300
+    max_ttl_seconds: 1800
+    max_value_bytes: 262144
+    sensitive: false
+    loss_tolerance: acceptable
+    recovery: rebuild_on_demand
+
+settings:
+  - key: default_poll_interval
+    label: 默认采集周期（秒）
+    description: 新建 UPS 接入配置时默认采用的轮询间隔（范围 5–300）
+    type: int
+    default: 10
+    ui:
+      component: number
+      order: 10
+  - key: stale_multiplier
+    label: 失活超时倍率
+    description: 超过该倍率乘以采集周期未收到新采样则判定为数据过期（stale）
+    type: int
+    default: 3
+    ui:
+      component: number
+      order: 20
+  - key: notify_on_comm_lost
+    label: 通信失联时发送告警通知
+    description: UPS 接入连接进入 stale 或 lost 状态时推送系统通知
+    type: bool
+    default: true
+    ui:
+      component: switch
+      order: 30
+  - key: safety_margin_seconds
+    label: 冗余续航安全余量（秒）
+    description: 电池供电时要求剩余续航大于节点关机耗时加安全余量（默认 60 秒）
+    type: int
+    default: 60
+    ui:
+      component: number
+      order: 40
+  - key: recovery_debounce_seconds
+    label: 市电恢复去抖时间（秒）
+    description: UPS 恢复市电在线并稳定超过该时长后自动取消待执行的断电保护动作
+    type: int
+    default: 30
+    ui:
+      component: number
+      order: 50
+  - key: hook_whitelist_paths
+    label: 保护联动 Hook 白名单路径
+    description: 管理员预登记允许 run_hook 动作执行的绝对路径列表（JSON 数组或逗号分隔）
+    type: str
+    default: "[]"
+    ui:
+      component: textarea
+      order: 60
+  - key: health_alert_threshold
+    label: 健康分维护提醒阈值
+    description: 每日巡检时健康分低于该阈值将自动生成维护提醒（默认 70）
+    type: int
+    default: 70
+    ui:
+      component: number
+      order: 70
+  - key: self_test_overdue_days
+    label: 自检逾期天数阈值
+    description: 超过该天数未执行自检将自动生成维护提醒（默认 30 天）
+    type: int
+    default: 30
+    ui:
+      component: number
+      order: 80
+  - key: policy_snapshot_version
+    label: 保护策略快照版本号
+    description: 内部单调递增的策略快照版本号
+    type: int
+    default: 0
+
+security_matrix:
+  - id: ups_core.recovery_and_control_execution
+    area: ups
+    surface: Approved worker control, node receipts, workload drain and power restoration
+    required_permissions: [plugin.ups-core.control, plugin.ups-core.policy]
+    must_cover:
+      - 手动供电控制绑定用户与完整参数审批，已启用二次验证时必须验证且验证码不落库
+      - worker 在派发前 CAS 领取，重试、重启及回执丢失不得重复执行控制指令
+      - 取消使用精确运行和动作标识，先取消后执行以及 Node 重启不得留下待执行关机
+      - 任务排空完成和节点动作回执必须确认后才能推进依赖动作
+      - 来电恢复等待所有供电源有效、稳定与足够电量，并按节点依赖顺序启动
+      - WoL 限定本网段广播与发送接口，IPMI 凭据只使用 Secret 引用且只允许开机
+      - 恢复失败通知可重试，超时后仅显式重试允许再次派发
+      - 凭据委托必须校验真实调用驱动与连接归属，短期副本读取后清理
+  - id: ups_core.device_credential_and_rbac_boundary
+    area: ups
+    surface: UPS device/connection CRUD, capability refresh, and credential isolation
+    required_permissions: [plugin.ups-core.view, plugin.ups-core.operate, plugin.ups-core.control, plugin.ups-core.policy]
+    must_cover:
+      - 未认证与缺少 plugin.ups-core.view 的用户访问列表/详情/事件被拒绝
+      - 仅持有 view 权限的用户禁止创建/编辑/删除 UPS、刷新能力或确认事件
+      - SNMP community / SNMPv3 authPassphrase / privPassphrase 与 NUT password 只写 SecretPort，不进入数据库、日志或 API 响应
+      - 请求体未知字段与非法枚举在到达 service 前被严格拒绝
+      - 更新与删除强制校验 version CAS 乐观锁，创建使用 idempotency_key 幂等去重
+      - 不存在的 UPS 资源统一返回 404 且不泄漏内部路径或凭据
+  - id: ups_core.topology_and_protection_policy
+    area: ups
+    surface: Power topology feeds, DAG node requirements, redundancy gating, and protection policy engine
+    required_permissions: [plugin.ups-core.view, plugin.ups-core.policy]
+    must_cover:
+      - 仅持有 view/operate 权限的用户禁止创建/编辑/删除供电关系、节点电源需求、联动策略或取消保护运行
+      - 节点 depends_on 与规则 depends_on_rule_ids 强制拒绝自依赖与循环依赖（DAG 校验）
+      - run_hook 拒绝相对路径、路径穿越（..）、shell 元字符及未在管理员白名单预登记的路径
+      - 多台 UPS 冗余供电且可用路数 >= min_supplies 时绝不触发保护关机
+      - 策略快照下发强制携带 HMAC-SHA256 签名、单调递增 policy_version 及早于 NUT LB 的 guard 阈值
+      - 试运行、需审批及含前置依赖的规则不得授予离线关机权限，动作必须绑定对应 UPS 资源
+      - 跨主机、过期、失联与缺少签名密钥的采样或策略仅告警，不触发离线关机
+  - id: ups_core.health_and_automated_testing
+    area: ups
+    surface: Health scoring, battery/maintenance CRUD, and safety-prechecked automated UPS tests
+    required_permissions: [plugin.ups-core.view, plugin.ups-core.operate, plugin.ups-core.control]
+    must_cover:
+      - 仅持有 view 权限的用户禁止新增/修改/删除电池档案、维护事项、触发自检或修改定时自检策略
+      - 未在 UpsCapability.instcmds_json 声明的测试命令强制返回 400 CAPABILITY_UNSUPPORTED
+      - 安全预检拦截非 OL、数据过期、低电量(<90%)、高负载(>80%)、维护窗口冲突与单路供电（定时模式严禁绕过）
+      - 单 UPS single-flight 锁拒绝并发测试并返回 409 TEST_ALREADY_RUNNING
+      - 通用控制端点不得绕过自检安全预检，定时任务与执行 Worker 必须复核原用户权限
+      - 单路供电确认仅对当前人工请求生效，不能继承到定时自检
+
+database_models:
+  - name: UpsDevice
+    table: ups_devices
+    fields:
+      id: { type: uuid, primary_key: true }
+      name: { type: str, max_length: 128, index: true }
+      description: { type: text, default: "" }
+      vendor_id: { type: str, max_length: 64, default: "", index: true }
+      vendor_plugin_id: { type: str, max_length: 100, default: "" }
+      mfr: { type: str, max_length: 128, default: "" }
+      model: { type: str, max_length: 128, default: "" }
+      serial: { type: str, max_length: 128, default: "", index: true }
+      firmware: { type: str, max_length: 64, default: "" }
+      location: { type: str, max_length: 256, default: "" }
+      summary_status: { type: str, max_length: 32, default: "unknown", index: true }
+      raw_status: { type: str, max_length: 256, default: "" }
+      power_source: { type: str, max_length: 32, default: "unknown" }
+      health_score: { type: int, default: 100 }
+      battery_charge: { type: float, "null": true }
+      battery_runtime_seconds: { type: int, "null": true }
+      ups_load: { type: float, "null": true }
+      ups_temperature: { type: float, "null": true }
+      input_voltage: { type: float, "null": true }
+      output_voltage: { type: float, "null": true }
+      real_power_watts: { type: float, "null": true }
+      apparent_power_va: { type: float, "null": true }
+      last_seen_at: { type: datetime, "null": true, index: true }
+      last_snapshot_json: { type: json, default: "{}" }
+      tags: { type: json, default: "[]" }
+      enabled: { type: bool, default: true, index: true }
+      created_by_id: { type: int, default: 0, index: true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true, index: true }
+      updated_at: { type: datetime, auto_now: true }
+    indexes:
+      - fields: [summary_status, enabled]
+        name: ups_device_status_enabled_idx
+    access:
+      operations: [get, list, count, create, update, delete]
+      readable_fields:
+        - id
+        - name
+        - description
+        - vendor_id
+        - vendor_plugin_id
+        - mfr
+        - model
+        - serial
+        - firmware
+        - location
+        - summary_status
+        - raw_status
+        - power_source
+        - health_score
+        - battery_charge
+        - battery_runtime_seconds
+        - ups_load
+        - ups_temperature
+        - input_voltage
+        - output_voltage
+        - real_power_watts
+        - apparent_power_va
+        - last_seen_at
+        - last_snapshot_json
+        - tags
+        - enabled
+        - created_by_id
+        - version
+        - created_at
+        - updated_at
+      writable_fields:
+        - name
+        - description
+        - vendor_id
+        - vendor_plugin_id
+        - mfr
+        - model
+        - serial
+        - firmware
+        - location
+        - summary_status
+        - raw_status
+        - power_source
+        - health_score
+        - battery_charge
+        - battery_runtime_seconds
+        - ups_load
+        - ups_temperature
+        - input_voltage
+        - output_voltage
+        - real_power_watts
+        - apparent_power_va
+        - last_seen_at
+        - last_snapshot_json
+        - tags
+        - enabled
+        - created_by_id
+      filters:
+        name: [eq, contains, startswith]
+        vendor_id: [eq]
+        summary_status: [eq, in]
+        enabled: [eq]
+        created_at: [gte, lte]
+      ordering: [id, name, summary_status, health_score, created_at, updated_at]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations:
+      - name: connections
+        target: UpsConnection
+        direction: reverse
+        local_field: id
+        remote_field: ups_id
+        cardinality: many
+        operations: [read]
+        filters: { state: [eq], enabled: [eq] }
+        ordering: [created_at, id]
+        max_page_size: 20
+      - name: capabilities
+        target: UpsCapability
+        direction: reverse
+        local_field: id
+        remote_field: ups_id
+        cardinality: many
+        operations: [read]
+        filters: {}
+        ordering: [probed_at, id]
+        max_page_size: 5
+
+  - name: UpsConnection
+    table: ups_connections
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      access_mode: { type: str, max_length: 16, default: "host", index: true }
+      node_uuid: { type: str, max_length: 64, default: "", index: true }
+      driver_kind: { type: str, max_length: 32, default: "nut", index: true }
+      driver: { type: str, max_length: 64, default: "usbhid-ups" }
+      port: { type: str, max_length: 512, default: "auto" }
+      ups_name: { type: str, max_length: 128, default: "" }
+      params_json: { type: json, default: "{}" }
+      secret_ref: { type: str, max_length: 256, default: "" }
+      poll_interval: { type: int, default: 10 }
+      state: { type: str, max_length: 24, default: "pending", index: true }
+      last_seen_at: { type: datetime, "null": true, index: true }
+      last_error_code: { type: str, max_length: 64, default: "" }
+      last_error_message: { type: str, max_length: 512, default: "" }
+      enabled: { type: bool, default: true, index: true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    indexes:
+      - fields: [ups_id, enabled]
+        name: ups_conn_ups_enabled_idx
+      - fields: [state, enabled]
+        name: ups_conn_state_enabled_idx
+    access:
+      operations: [get, list, count, create, update, delete]
+      readable_fields:
+        - id
+        - ups_id
+        - access_mode
+        - node_uuid
+        - driver_kind
+        - driver
+        - port
+        - ups_name
+        - params_json
+        - secret_ref
+        - poll_interval
+        - state
+        - last_seen_at
+        - last_error_code
+        - last_error_message
+        - enabled
+        - version
+        - created_at
+        - updated_at
+      writable_fields:
+        - ups_id
+        - access_mode
+        - node_uuid
+        - driver_kind
+        - driver
+        - port
+        - ups_name
+        - params_json
+        - secret_ref
+        - poll_interval
+        - state
+        - last_seen_at
+        - last_error_code
+        - last_error_message
+        - enabled
+      filters:
+        ups_id: [eq, in]
+        access_mode: [eq]
+        node_uuid: [eq]
+        driver_kind: [eq]
+        state: [eq, in]
+        enabled: [eq]
+      ordering: [id, created_at, last_seen_at]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: UpsCapability
+    table: ups_capabilities
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, unique: true, index: true }
+      variables_json: { type: json, default: "[]" }
+      instcmds_json: { type: json, default: "[]" }
+      writable_vars_json: { type: json, default: "{}" }
+      quirks_json: { type: json, default: "[]" }
+      probed_at: { type: datetime, "null": true, index: true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, variables_json, instcmds_json, writable_vars_json, quirks_json, probed_at, version, created_at, updated_at]
+      writable_fields: [ups_id, variables_json, instcmds_json, writable_vars_json, quirks_json, probed_at]
+      filters: { ups_id: [eq] }
+      ordering: [id, probed_at]
+      max_page_size: 100
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: UpsOutlet
+    table: ups_outlets
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      outlet_index: { type: str, max_length: 32 }
+      name: { type: str, max_length: 128, default: "" }
+      status: { type: str, max_length: 32, default: "unknown" }
+      switchable: { type: bool, default: false }
+      delay_shutdown: { type: int, "null": true }
+      delay_start: { type: int, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    unique_together:
+      - [ups_id, outlet_index]
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, outlet_index, name, status, switchable, delay_shutdown, delay_start, version, created_at, updated_at]
+      writable_fields: [ups_id, outlet_index, name, status, switchable, delay_shutdown, delay_start]
+      filters: { ups_id: [eq], status: [eq] }
+      ordering: [id, outlet_index]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: PowerFeed
+    table: ups_power_feeds
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      node_uuid: { type: str, max_length: 64, index: true }
+      outlet_id: { type: uuid, "null": true, index: true }
+      psu_slot: { type: str, max_length: 32, default: "psu1" }
+      weight: { type: int, default: 1 }
+      enabled: { type: bool, default: true, index: true }
+      notes: { type: str, max_length: 256, default: "" }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    unique_together:
+      - [ups_id, node_uuid, psu_slot]
+    access:
+      operations: [get, list, count, create, update, delete]
+      readable_fields: [id, ups_id, node_uuid, outlet_id, psu_slot, weight, enabled, notes, version, created_at, updated_at]
+      writable_fields: [ups_id, node_uuid, outlet_id, psu_slot, weight, enabled, notes]
+      filters: { ups_id: [eq, in], node_uuid: [eq, in], enabled: [eq] }
+      ordering: [id, node_uuid, created_at]
+      max_page_size: 500
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: NodePowerRequirement
+    table: ups_node_power_requirements
+    fields:
+      id: { type: uuid, primary_key: true }
+      node_uuid: { type: str, max_length: 64, unique: true, index: true }
+      min_supplies: { type: int, default: 1 }
+      priority: { type: int, default: 100 }
+      depends_on_json: { type: json, default: "[]" }
+      shutdown_seconds: { type: int, default: 120 }
+      recovery_method: { type: str, max_length: 16, default: "none" }
+      recovery_params_json: { type: json, default: "{}" }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, node_uuid, min_supplies, priority, depends_on_json, shutdown_seconds, recovery_method, recovery_params_json, version, created_at, updated_at]
+      writable_fields: [node_uuid, min_supplies, priority, depends_on_json, shutdown_seconds, recovery_method, recovery_params_json]
+      filters: { node_uuid: [eq], recovery_method: [eq] }
+      ordering: [id, priority, node_uuid]
+      max_page_size: 500
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: PolicySnapshotState
+    table: ups_policy_snapshot_state
+    fields:
+      id: { type: uuid, primary_key: true }
+      value: { type: bigint, default: 0 }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+    access:
+      operations: [get, create, update]
+      readable_fields: [id, value, version]
+      writable_fields: [value]
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: ProtectionPolicy
+    table: ups_protection_policies
+    fields:
+      id: { type: uuid, primary_key: true }
+      name: { type: str, max_length: 128 }
+      description: { type: text, default: "" }
+      scope_kind: { type: str, max_length: 32, default: "global" }
+      target_ups_ids_json: { type: json, default: "[]" }
+      enabled: { type: bool, default: true, index: true }
+      dry_run: { type: bool, default: false }
+      cooldown_seconds: { type: int, default: 300 }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, name, description, scope_kind, target_ups_ids_json, enabled, dry_run, cooldown_seconds, version, created_at, updated_at]
+      writable_fields: [name, description, scope_kind, target_ups_ids_json, enabled, dry_run, cooldown_seconds]
+      filters: { enabled: [eq], name: [eq, contains] }
+      ordering: [id, name, created_at]
+      max_page_size: 100
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: PolicyRule
+    table: ups_policy_rules
+    fields:
+      id: { type: uuid, primary_key: true }
+      policy_id: { type: uuid, index: true }
+      order_index: { type: int, default: 0 }
+      trigger_expr_json: { type: json, default: "{}" }
+      action_kind: { type: str, max_length: 64 }
+      action_params_json: { type: json, default: "{}" }
+      require_approval: { type: bool, default: false }
+      enabled: { type: bool, default: true, index: true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, policy_id, order_index, trigger_expr_json, action_kind, action_params_json, require_approval, enabled, version, created_at, updated_at]
+      writable_fields: [policy_id, order_index, trigger_expr_json, action_kind, action_params_json, require_approval, enabled]
+      filters: { policy_id: [eq], enabled: [eq] }
+      ordering: [order_index, id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: ProtectionRun
+    table: ups_protection_runs
+    fields:
+      id: { type: uuid, primary_key: true }
+      policy_id: { type: uuid, index: true }
+      ups_id: { type: uuid, index: true }
+      state: { type: str, max_length: 32, default: "pending", index: true }
+      trigger_reason: { type: str, max_length: 256, default: "" }
+      context_json: { type: json, default: "{}" }
+      started_at: { type: datetime, auto_now_add: true, index: true }
+      finished_at: { type: datetime, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, policy_id, ups_id, state, trigger_reason, context_json, started_at, finished_at, version, created_at, updated_at]
+      writable_fields: [policy_id, ups_id, state, trigger_reason, context_json, finished_at]
+      filters: { policy_id: [eq], ups_id: [eq], state: [eq, in] }
+      ordering: [started_at, id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: ActionExecution
+    table: ups_action_executions
+    fields:
+      id: { type: uuid, primary_key: true }
+      run_id: { type: uuid, "null": true, index: true }
+      ups_id: { type: uuid, "null": true, index: true }
+      node_uuid: { type: str, max_length: 64, default: "", index: true }
+      action_kind: { type: str, max_length: 64, index: true }
+      target_ref: { type: str, max_length: 128, default: "" }
+      state: { type: str, max_length: 32, default: "queued", index: true }
+      actor_user_id: { type: int, "null": true, index: true }
+      payload_json: { type: json, default: "{}" }
+      result_json: { type: json, default: "{}" }
+      error_message: { type: str, max_length: 512, default: "" }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true, index: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, run_id, ups_id, node_uuid, action_kind, target_ref, state, actor_user_id, payload_json, result_json, error_message, version, created_at, updated_at]
+      writable_fields: [run_id, ups_id, node_uuid, action_kind, target_ref, state, actor_user_id, payload_json, result_json, error_message]
+      filters: { run_id: [eq, in], ups_id: [eq], state: [eq, in], action_kind: [eq] }
+      ordering: [created_at, id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: UpsEvent
+    table: ups_events
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      event_code: { type: str, max_length: 64, index: true }
+      severity: { type: str, max_length: 24, default: "info", index: true }
+      title: { type: str, max_length: 200 }
+      message: { type: str, max_length: 1024, default: "" }
+      raw_status: { type: str, max_length: 256, default: "" }
+      metadata_json: { type: json, default: "{}" }
+      acknowledged: { type: bool, default: false, index: true }
+      acknowledged_by_id: { type: int, "null": true }
+      acknowledged_at: { type: datetime, "null": true }
+      occurred_at: { type: datetime, auto_now_add: true, index: true }
+      resolved_at: { type: datetime, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+    indexes:
+      - fields: [ups_id, occurred_at]
+        name: ups_event_ups_occurred_idx
+      - fields: [severity, acknowledged]
+        name: ups_event_sev_ack_idx
+    access:
+      operations: [get, list, count, create, update, delete]
+      readable_fields: [id, ups_id, event_code, severity, title, message, raw_status, metadata_json, acknowledged, acknowledged_by_id, acknowledged_at, occurred_at, resolved_at, version]
+      writable_fields: [ups_id, event_code, severity, title, message, raw_status, metadata_json, acknowledged, acknowledged_by_id, acknowledged_at, resolved_at]
+      filters: { ups_id: [eq, in], event_code: [eq], severity: [eq, in], acknowledged: [eq], occurred_at: [gte, lte] }
+      ordering: [occurred_at, id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: TestRun
+    table: ups_test_runs
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      test_type: { type: str, max_length: 32 }
+      state: { type: str, max_length: 32, default: "running", index: true }
+      result_summary: { type: str, max_length: 512, default: "" }
+      dispatch_state: { type: str, max_length: 24, default: "pending" }
+      source: { type: str, max_length: 24, default: "manual" }
+      confirm_single_path: { type: bool, default: false }
+      min_battery_charge: { type: float, default: 90.0 }
+      max_ups_load: { type: float, default: 80.0 }
+      before_charge: { type: float, "null": true }
+      before_runtime: { type: int, "null": true }
+      after_charge: { type: float, "null": true }
+      after_runtime: { type: int, "null": true }
+      baseline_result: { type: str, max_length: 512, default: "" }
+      triggered_by_id: { type: int, "null": true }
+      started_at: { type: datetime, auto_now_add: true, index: true }
+      finished_at: { type: datetime, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, test_type, state, result_summary, triggered_by_id, started_at, finished_at, version, dispatch_state, source, confirm_single_path, before_charge, before_runtime, after_charge, after_runtime, baseline_result, min_battery_charge, max_ups_load]
+      writable_fields: [ups_id, test_type, state, result_summary, triggered_by_id, finished_at, dispatch_state, source, confirm_single_path, before_charge, before_runtime, after_charge, after_runtime, baseline_result, min_battery_charge, max_ups_load]
+      filters: { ups_id: [eq], state: [eq], idempotency_key: [eq] }
+      ordering: [started_at, id]
+      max_page_size: 100
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: BatteryRecord
+    table: ups_battery_records
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      battery_model: { type: str, max_length: 128, default: "" }
+      installed_at: { type: date, "null": true }
+      expected_lifespan_months: { type: int, default: 36 }
+      health_percent: { type: float, "null": true }
+      notes: { type: text, default: "" }
+      recorded_by_id: { type: int, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, battery_model, installed_at, expected_lifespan_months, health_percent, notes, recorded_by_id, version, created_at, updated_at]
+      writable_fields: [ups_id, battery_model, installed_at, expected_lifespan_months, health_percent, notes, recorded_by_id]
+      filters: { ups_id: [eq] }
+      ordering: [created_at, id]
+      max_page_size: 100
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: TestSchedule
+    table: ups_test_schedules
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, unique: true }
+      enabled: { type: bool, default: false }
+      created_by_id: { type: int, "null": true }
+      test_type: { type: str, max_length: 24, default: "quick" }
+      interval_days: { type: int, default: 30 }
+      preferred_hour: { type: int, default: 3 }
+      min_battery_charge: { type: float, default: 90.0 }
+      max_ups_load: { type: float, default: 80.0 }
+      last_slot: { type: str, max_length: 64, default: "" }
+      last_attempt_at: { type: datetime, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, enabled, test_type, interval_days, preferred_hour, min_battery_charge, max_ups_load, last_slot, last_attempt_at, version, created_by_id]
+      writable_fields: [ups_id, enabled, test_type, interval_days, preferred_hour, min_battery_charge, max_ups_load, last_slot, last_attempt_at, created_by_id]
+      filters: { ups_id: [eq], enabled: [eq] }
+      ordering: [id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+  - name: MaintenanceItem
+    table: ups_maintenance_items
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, index: true }
+      title: { type: str, max_length: 200 }
+      category: { type: str, max_length: 32, default: "inspection" }
+      status: { type: str, max_length: 32, default: "open", index: true }
+      due_at: { type: datetime, "null": true, index: true }
+      completed_at: { type: datetime, "null": true }
+      notes: { type: text, default: "" }
+      assigned_user_id: { type: int, "null": true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    access:
+      operations: [get, list, create, update, delete]
+      readable_fields: [id, ups_id, title, category, status, due_at, completed_at, notes, assigned_user_id, version, created_at, updated_at]
+      writable_fields: [ups_id, title, category, status, due_at, completed_at, notes, assigned_user_id]
+      filters: { ups_id: [eq], status: [eq] }
+      ordering: [due_at, created_at, id]
+      max_page_size: 100
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []

@@ -1,0 +1,59 @@
+id: ups-vendor-apc
+group: ups
+name: UPS 厂商适配 — APC
+version: 1.0.0
+author: Tenon
+description: 提供 APC / Schneider Electric UPS 的 USB/SNMP/串口识别规则、NUT 驱动参数模板、quirks 与状态告警码映射
+api_version: 2
+sdk_version: "^3.0"
+icon: mdi-flash-outline
+test_placement: plugin_only
+
+i18n:
+  zh-CN:
+    name: UPS 厂商适配 — APC
+    description: APC / Schneider Electric UPS 识别规则与 NUT 参数模板
+  en:
+    name: UPS Vendor Profile — APC
+    description: APC / Schneider Electric UPS match rules and NUT driver templates
+
+dependencies:
+  - id: ups-core
+    version: ">=1.0.0"
+
+permissions:
+  - permission: plugin.hook:ups-core.ups.vendor_profile.describe
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.describe
+      en: Allow the core to invoke ups.vendor_profile.describe
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.vendor_profile.match
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.match
+      en: Allow the core to invoke ups.vendor_profile.match
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook
+    purpose:
+      zh-CN: 暴露 APC 厂商画像与身份匹配 Hook 供 ups-core 查询
+      en: Expose APC vendor profile describe and match hooks for ups-core
+    effect:
+      zh-CN: ups-core 可读取 APC 识别规则与 NUT 参数模板
+      en: ups-core can query APC match rules and NUT parameter templates
+  - permission: plugin.api:ups-core.ups.vendor.register
+    purpose:
+      zh-CN: 启用时向 ups-core 注册 APC 厂商画像
+      en: Register APC vendor profile with ups-core on enable
+    effect:
+      zh-CN: 在 UPS 添加与自动发现流程中提供 APC 厂商支持
+      en: Enables APC vendor support in UPS setup and discovery
+  - permission: plugin.api:ups-core.ups.vendor.unregister
+    purpose:
+      zh-CN: 卸载时从 ups-core 注销 APC 厂商画像
+      en: Unregister APC vendor profile from ups-core on unload
+    effect:
+      zh-CN: 避免卸载后继续命中已停用的厂商规则
+      en: Prevents stale APC vendor matching after unload

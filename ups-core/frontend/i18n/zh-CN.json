@@ -1,0 +1,258 @@
+{
+  "api": {
+    "plugin": {
+      "ups_core": {
+        "created": "UPS 设备已创建",
+        "updated": "UPS 设备已更新",
+        "deleted": "UPS 设备已删除",
+        "notFound": "UPS 设备或事件不存在",
+        "versionConflict": "数据已被其他操作修改，请刷新后重试",
+        "invalidJson": "请求 JSON 格式非法"
+      }
+    }
+  },
+  "plugin": {
+    "ups-core": {
+      "menu": {
+        "title": "UPS 电源"
+      },
+      "title": "UPS 电源管理",
+      "subtitle": "UPS 实时状态监控、接入管理、供电拓扑与保护策略",
+      "kpi": {
+        "total": "UPS 总数",
+        "onBattery": "电池供电",
+        "alerts": "异常 / 告警",
+        "affectedNodes": "受影响节点"
+      },
+      "view": {
+        "list": "列表",
+        "topology": "拓扑",
+        "policy": "策略"
+      },
+      "actions": {
+        "addUps": "添加 UPS",
+        "autoDiscover": "自动发现",
+        "refresh": "刷新",
+        "policy": "保护策略",
+        "edit": "编辑",
+        "delete": "删除",
+        "refreshCapabilities": "刷新能力",
+        "ack": "确认",
+        "vendorMatch": "智能匹配厂商",
+        "confirm": "确认执行",
+        "cancel": "取消",
+        "close": "关闭",
+        "save": "保存"
+      },
+      "filters": {
+        "keyword": "搜索 UPS 名称",
+        "status": "运行状态",
+        "accessMode": "接入方式",
+        "all": "全部"
+      },
+      "table": {
+        "status": "状态",
+        "nameModel": "名称 / 型号",
+        "accessPoint": "接入点",
+        "powerSource": "供电来源",
+        "charge": "电量",
+        "load": "负载",
+        "runtime": "续航",
+        "temperature": "温度",
+        "healthScore": "健康分",
+        "nodesCount": "供电节点",
+        "actions": "操作"
+      },
+      "status": {
+        "online": "市电在线",
+        "charging": "市电充电",
+        "on_battery": "电池供电",
+        "alarm": "告警",
+        "critical": "严重告警",
+        "warning": "警告",
+        "fsd": "强制关机",
+        "stale": "数据过期",
+        "lost": "通信失联",
+        "unknown": "未知"
+      },
+      "powerSource": {
+        "mains": "市电",
+        "battery": "电池",
+        "bypass": "旁路",
+        "off": "关断",
+        "unknown": "未知"
+      },
+      "accessMode": {
+        "host": "主机直连 (USB/串口)",
+        "node": "节点直连 (USB/串口)",
+        "network": "网络 SNMP"
+      },
+      "drawer": {
+        "liveMetrics": "实时数值",
+        "trends24h": "24 小时趋势",
+        "capabilities": "能力内控制操作",
+        "associatedNodes": "关联供电节点",
+        "recentEvents": "最近告警事件",
+        "noTrendData": "暂无 24 小时历史采样数据",
+        "noCapabilities": "尚未探测到可用瞬间控制指令，请点击刷新能力",
+        "noNodes": "暂未配置受此 UPS 供电的节点",
+        "noEvents": "暂无关联事件",
+        "rawStatus": "NUT 原始状态",
+        "lastSeen": "最后采样",
+        "inputVoltage": "输入电压",
+        "outputVoltage": "输出电压",
+        "realPower": "有功功率",
+        "apparentPower": "视在功率",
+        "confirmCmdTitle": "确认执行控制指令",
+        "confirmCmdDesc": "即将向 UPS 下发瞬间控制指令：{command}，此操作可能影响供电输出或蜂鸣器状态。"
+      },
+      "dialog": {
+        "createTitle": "添加 UPS 设备",
+        "editTitle": "编辑 UPS 设备",
+        "deleteTitle": "删除 UPS 设备",
+        "deleteConfirm": "确定删除 UPS 设备「{name}」及其接入配置和历史事件吗？此操作不可撤销。",
+        "name": "设备名称",
+        "location": "安装位置",
+        "description": "备注说明",
+        "mfr": "制造商 (MFR)",
+        "model": "型号",
+        "serial": "序列号",
+        "vendorId": "厂商标识",
+        "accessMode": "接入方式",
+        "nodeUuid": "所属节点",
+        "driver": "NUT 驱动",
+        "port": "端口 / IP 地址",
+        "upsName": "NUT UPS 标识名",
+        "pollInterval": "采集周期（秒）",
+        "snmpVersion": "SNMP 版本",
+        "community": "Community 团体字（留空不修改）",
+        "secLevel": "SNMPv3 安全级别",
+        "secName": "SNMPv3 用户名",
+        "authProtocol": "认证算法",
+        "authPassword": "认证密钥（留空不修改）",
+        "privProtocol": "加密算法",
+        "privPassword": "加密密钥（留空不修改）",
+        "hasSecretHint": "当前已托管加密凭据；仅在需要轮换凭据时重新填写"
+      },
+      "discover": {
+        "title": "自动发现 UPS 设备",
+        "scanTargets": "SNMP 网段或 IP（逗号分隔）",
+        "scanTargetsPlaceholder": "例如 192.168.1.0/24, 192.168.1.50",
+        "timeout": "超时（秒）",
+        "startScan": "开始扫描",
+        "scanningNode": "节点正在异步扫描设备，等待结果回传...",
+        "vendorModel": "厂商 / 型号",
+        "driverPort": "驱动 / 端口",
+        "serial": "序列号",
+        "fillForm": "填入添加表单",
+        "emptyResult": "未发现可用 UPS 设备",
+        "promptHint": "请选择接入方式并点击「开始扫描」",
+        "nodeRequired": "节点模式请先选择目标节点",
+        "invalidTargets": "请输入合法的扫描网段或 IP"
+      },
+      "topology": {
+        "title": "供电拓扑",
+        "upsColumn": "UPS 设备",
+        "nodeColumn": "受管节点",
+        "legendComm": "通信连接（虚线）",
+        "legendPowerOk": "供电正常（实线）",
+        "legendPowerWarn": "供电异常（实线）",
+        "legendInsufficient": "冗余不足",
+        "addFeed": "新增供电连线",
+        "editFeed": "编辑供电连线",
+        "deleteFeed": "删除连线",
+        "editRequirement": "编辑节点供电需求",
+        "pendingSource": "已选起点 UPS：{name}，请点击目标受管节点完成连线",
+        "dragHint": "拖拽 UPS 右侧端口或点击端口后再点击目标节点即可新增供电关系",
+        "empty": "暂无 UPS 或受管节点，请先添加 UPS 设备",
+        "upsDevice": "UPS 设备",
+        "targetNode": "受管节点",
+        "psuSlot": "PSU 插槽",
+        "weight": "供电权重",
+        "notes": "备注",
+        "enabled": "启用此供电链路",
+        "minSupplies": "最少可用供电数",
+        "priority": "保护优先级",
+        "shutdownSeconds": "关机等待时间（秒）",
+        "dependsOn": "前置依赖节点",
+        "redundancyInsufficient": "冗余不足",
+        "redundancyOk": "冗余正常",
+        "feedCreated": "供电连线已添加",
+        "feedUpdated": "供电连线已更新",
+        "feedDeleted": "供电连线已删除",
+        "reqUpdated": "节点供电需求已更新"
+      },
+      "policy": {
+        "title": "自动保护策略",
+        "create": "新建策略",
+        "edit": "编辑策略",
+        "deleteConfirm": "确定删除保护策略「{name}」吗？",
+        "empty": "暂无保护策略，点击右上角「新建策略」添加自动保护规则",
+        "scopeGlobal": "全局 UPS",
+        "scopeUps": "指定 UPS",
+        "dryRun": "试运行",
+        "cooldown": "冷却时间（秒）",
+        "name": "策略名称",
+        "scopeKind": "作用域",
+        "targetUps": "目标 UPS",
+        "enabled": "启用策略",
+        "rulesTitle": "保护规则链",
+        "addRule": "添加规则",
+        "triggerCondition": "触发条件",
+        "threshold": "阈值",
+        "actionKind": "执行动作",
+        "delaySeconds": "延时（秒）",
+        "priority": "优先级",
+        "dependsOnRule": "依赖规则",
+        "noDependency": "无前置依赖",
+        "requireApproval": "需人工审批",
+        "runsTitle": "最近保护执行记录",
+        "runsEmpty": "暂无保护执行记录",
+        "cancelRun": "取消",
+        "runCancelled": "保护执行已取消",
+        "saved": "保护策略已保存",
+        "deleted": "保护策略已删除",
+        "triggers": {
+          "on_battery": "电池供电",
+          "low_battery": "低电量",
+          "runtime_below": "续航不足",
+          "overload": "过载",
+          "fault": "硬件故障",
+          "comm_lost": "通信失联"
+        },
+        "actions": {
+          "alert": "发送告警",
+          "stop_tasks": "停止节点任务",
+          "stop_vms": "关闭虚拟机/容器",
+          "run_hook": "执行 Hook",
+          "shutdown_node": "关闭受管节点",
+          "ups_shutdown_return": "UPS 延时断电重启"
+        },
+        "runStates": {
+          "pending": "等待执行",
+          "running": "执行中",
+          "completed": "已完成",
+          "cancelled": "已取消",
+          "failed": "执行失败"
+        }
+      },
+      "offlineProtectionScope": "跨主机失联只告警。离线关机须使用本机有效采样和非试运行策略，且不依赖平台审批、其他节点或前置动作。",
+      "recovery": {
+        "title": "来电恢复", "refresh": "刷新", "node": "受保护节点", "method": "恢复方式", "charge": "恢复最低电量（%）", "stability": "市电稳定时间（秒）", "timeout": "等待上线超时（秒）", "sender": "发送唤醒包的主机", "mac": "目标网卡 MAC 地址", "subnet": "目标广播域 CIDR", "interface": "发送主机在该广播域的网卡 IP", "bmc": "BMC 管理 IP", "username": "BMC 用户名", "replacePassword": "BMC 密码（留空保留）", "password": "BMC 密码", "save": "保存恢复策略", "history": "恢复记录", "empty": "暂无来电恢复记录", "state": "状态", "result": "结果", "failed": "恢复未完成，请检查设备连接和供电", "host": "管理平台宿主机", "disabled": "不自动恢复", "automatic": "UPS 来电恢复与 BIOS 来电开机", "wol": "网络唤醒（WoL）", "ipmi": "IPMI 开机", "required": "请填写此项", "invalid": "请检查输入值", "loadFailed": "加载失败，请重试", "saved": "恢复策略已保存", "saveFailed": "保存失败，请重试",
+        "actions": "操作", "retry": "重试", "upsDelay": "恢复 UPS 输出后等待节点开机",
+        "states": { "scheduled": "等待电源稳定", "running": "等待节点上线", "succeeded": "已上线", "failed": "恢复失败", "cancelled": "已取消" },
+        "errors": { "recovery_timeout": "节点未在规定时间内重新上线", "recovery_dispatch_failed": "唤醒请求未完成", "recovery_configuration_changed": "策略已修改，原恢复操作已取消" }
+      },
+      "health": {
+        "title": "健康与维护", "refresh": "刷新", "loading": "加载健康数据", "battery": "电池档案", "edit": "编辑", "remove": "删除", "noBattery": "暂无电池档案", "model": "电池型号", "installed": "安装日期", "lifespan": "预期寿命（月）", "invalid": "请检查输入值", "notes": "备注", "saveBattery": "保存电池档案", "cancel": "取消", "maintenance": "维护事项", "complete": "完成", "noMaintenance": "暂无维护事项", "itemTitle": "事项名称", "required": "请填写此项", "addMaintenance": "添加维护事项", "tests": "设备自检", "testType": "测试类型", "confirmSingle": "已确认单路供电测试风险", "precheck": "安全预检", "passed": "通过", "blocked": "未通过", "startTest": "开始测试", "noTests": "暂无测试记录", "schedule": "定时自检", "enabled": "启用定时自检", "interval": "间隔（天）", "hour": "执行时间（UTC 小时）", "minCharge": "最低电量（%）", "maxLoad": "最高负载（%）", "saveSchedule": "保存自检计划", "loadFailed": "加载失败，请重试", "saved": "操作成功", "failed": "操作失败，请重试",
+        "types": { "quick": "快速电池测试", "deep": "深度电池测试", "panel": "面板测试", "calibrate": "电池校准" },
+        "checks": { "capability": "设备支持", "online": "在线有效采样", "battery_charge": "电池电量", "load": "UPS 负载", "redundancy": "供电冗余", "protection_conflict": "保护任务冲突", "single_flight": "无其他测试运行" }
+      },
+      "widget": {
+        "title": "UPS 电源健康",
+        "emptyHealthy": "所有 UPS 供电正常",
+        "openPage": "进入 UPS 管理"
+      }
+    }
+  }
+}

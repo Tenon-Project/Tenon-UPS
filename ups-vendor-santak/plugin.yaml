@@ -1,0 +1,59 @@
+id: ups-vendor-santak
+group: ups
+name: UPS 厂商适配 — 山特 (Santak)
+version: 1.0.0
+author: Tenon
+description: 提供山特 (Santak / Castle / Megatec Q1-QX) 的 USB VID 0665/0001/05b8、SNMP 935/2468 识别规则与 nutdrv_qx / blazer / snmp-ups 参数模板
+api_version: 2
+sdk_version: "^3.0"
+icon: mdi-power-plug-outline
+test_placement: plugin_only
+
+i18n:
+  zh-CN:
+    name: UPS 厂商适配 — 山特 (Santak)
+    description: 山特 / Castle / Megatec UPS 识别规则与 NUT 参数模板
+  en:
+    name: UPS Vendor Profile — Santak
+    description: Santak / Castle / Megatec UPS match rules and NUT driver templates
+
+dependencies:
+  - id: ups-core
+    version: ">=1.0.0"
+
+permissions:
+  - permission: plugin.hook:ups-core.ups.vendor_profile.describe
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.describe
+      en: Allow the core to invoke ups.vendor_profile.describe
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.vendor_profile.match
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.match
+      en: Allow the core to invoke ups.vendor_profile.match
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook
+    purpose:
+      zh-CN: 暴露山特厂商画像与身份匹配 Hook 供 ups-core 查询
+      en: Expose Santak vendor profile describe and match hooks for ups-core
+    effect:
+      zh-CN: ups-core 可读取山特识别规则与 NUT 参数模板
+      en: ups-core can query Santak match rules and NUT parameter templates
+  - permission: plugin.api:ups-core.ups.vendor.register
+    purpose:
+      zh-CN: 启用时向 ups-core 注册山特厂商画像
+      en: Register Santak vendor profile with ups-core on enable
+    effect:
+      zh-CN: 在 UPS 添加与自动发现流程中提供山特厂商支持
+      en: Enables Santak vendor support in UPS setup and discovery
+  - permission: plugin.api:ups-core.ups.vendor.unregister
+    purpose:
+      zh-CN: 卸载时从 ups-core 注销山特厂商画像
+      en: Unregister Santak vendor profile from ups-core on unload
+    effect:
+      zh-CN: 避免卸载后继续命中已停用的厂商规则
+      en: Prevents stale Santak vendor matching after unload

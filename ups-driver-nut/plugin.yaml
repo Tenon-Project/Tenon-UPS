@@ -1,0 +1,516 @@
+id: ups-driver-nut
+group: ups
+name: UPS 驱动适配 — NUT
+version: 1.0.0
+author: Tenon
+description: 基于 NUT（Network UPS Tools）协议与多架构独立运行时的 UPS 驱动适配器，支持宿主机直连、节点代理与 SNMP 网络接入
+api_version: 2
+sdk_version: "^3.0"
+icon: mdi-usb-port
+test_placement: plugin_only
+provides_driver_kinds:
+  - nut
+
+i18n:
+  zh-CN:
+    name: UPS 驱动适配 — NUT
+    description: 基于 NUT 协议与独立运行时的 UPS 驱动适配器
+  en:
+    name: UPS Driver Adapter — NUT
+    description: NUT protocol and standalone runtime adapter for host, node, and SNMP UPS monitoring
+
+dependencies:
+  - id: ups-core
+    version: ">=1.0.0"
+
+node_bundle:
+  path: node
+  permissions:
+    - node.action
+    - node.action.critical
+    - runtime.workspace
+    - runtime.artifact.download
+    - runtime.device.read
+    - runtime.device.access
+    - runtime.service
+    - runtime.process
+    - runtime.system.power
+  runtime_capabilities:
+    - workspace
+    - artifact.download
+    - archive.extract
+    - device.enumerate
+    - device.access
+    - service.managed
+    - process.exec
+    - system.power
+
+node_actions:
+  - name: deploy_runtime
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 300
+  - name: discover
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 60
+  - name: apply_config
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 60
+  - name: snapshot
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 30
+  - name: instcmd
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 30
+  - name: apply_policy
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 30
+  - name: probe_capabilities
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 30
+  - name: cancel_protection
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 30
+  - name: protection_action
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 60
+  - name: wake_node
+    direction: panel_to_node
+    needs_signature: true
+    protocol_version: 1
+    channel: command
+    timeout_seconds: 15
+
+permissions:
+  - permission: plugin.hook:ups-core.ups.driver.capability_status
+    purpose:
+      zh-CN: 允许核心核实能力探测请求的回执
+      en: Allow the core to verify capability probe receipts
+    effect:
+      zh-CN: 回执必须匹配 UPS 与请求标识
+      en: Receipts must match the UPS and request identifiers
+  - permission: plugin.secret.delegation.accept
+    purpose:
+      zh-CN: 接受核心签发的一次性 UPS 凭据委托
+      en: Accept one-time UPS secret delegations from the core
+    effect:
+      zh-CN: 凭据仅短期驻留本插件命名空间并在读取后删除
+      en: Secrets reside briefly in this plugin's namespace and are deleted after reading
+  - permission: plugin.secret.write
+    purpose:
+      zh-CN: 清理已消费的短期凭据
+      en: Remove consumed short-lived secrets
+    effect:
+      zh-CN: 仅删除本插件已接受的凭据委托
+      en: Delete accepted secret delegations owned by this plugin
+  - permission: plugin.api:ups-core.ups.driver.delegate_secret
+    purpose:
+      zh-CN: 申请当前接入 UPS 的短期凭据
+      en: Request short-lived credentials for the connected UPS
+    effect:
+      zh-CN: 核心按真实调用方与接入驱动校验范围
+      en: The core checks the trusted caller and connection driver scope
+  - permission: plugin.hook:ups-core.ups.driver.apply_config
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.apply_config
+      en: Allow the core to invoke ups.driver.apply_config
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.cancel_protection
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.cancel_protection
+      en: Allow the core to invoke ups.driver.cancel_protection
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.capabilities
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.capabilities
+      en: Allow the core to invoke ups.driver.capabilities
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.command_status
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.command_status
+      en: Allow the core to invoke ups.driver.command_status
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.discover
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.discover
+      en: Allow the core to invoke ups.driver.discover
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.instcmd
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.instcmd
+      en: Allow the core to invoke ups.driver.instcmd
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.probe_capabilities
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.probe_capabilities
+      en: Allow the core to invoke ups.driver.probe_capabilities
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.protection_status
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.protection_status
+      en: Allow the core to invoke ups.driver.protection_status
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.shutdown_node
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.shutdown_node
+      en: Allow the core to invoke ups.driver.shutdown_node
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.snapshot
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.snapshot
+      en: Allow the core to invoke ups.driver.snapshot
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.stop_vms
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.stop_vms
+      en: Allow the core to invoke ups.driver.stop_vms
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.sync_policy
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.sync_policy
+      en: Allow the core to invoke ups.driver.sync_policy
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.driver.wake_node
+    purpose:
+      zh-CN: 允许核心调用 ups.driver.wake_node
+      en: Allow the core to invoke ups.driver.wake_node
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: host.process.managed
+    purpose:
+      zh-CN: 在宿主机注册经过 SHA-256 校验的 NUT 运行时包，并托管驱动与 upsd 进程及回环 TCP 交互
+      en: Register verified NUT runtime packages on the host, manage driver/upsd processes, and run loopback TCP exchanges
+    effect:
+      zh-CN: 仅允许在插件私有运行时目录内执行已签名二进制，且网络交互限制于 127.0.0.1 回环端口
+      en: Executes only verified binaries under plugin runtime root and restricts TCP exchange to 127.0.0.1 loopback
+  - permission: node.action
+    purpose:
+      zh-CN: 声明与派发 NUT 节点端运行时部署、扫描、配置下发与采样动作
+      en: Declare and dispatch NUT node actions for runtime deployment, discovery, configuration, and snapshots
+    effect:
+      zh-CN: 仅操作 ups-driver-nut 命名空间下的节点动作
+      en: Scoped strictly to ups-driver-nut node actions
+  - permission: node.action.critical
+    purpose:
+      zh-CN: 强制所有 NUT 节点动作与回传消息启用 HMAC 签名校验
+      en: Require HMAC signatures on all NUT node actions and callbacks
+    effect:
+      zh-CN: 防止节点控制、配置下发与保护策略快照被伪造或重放
+      en: Prevents forgery or replay of node control, config delivery, and protection policy snapshots
+  - permission: plugin.api
+    purpose:
+      zh-CN: 暴露 NUT 运行时注册与状态查询跨插件 API
+      en: Expose NUT runtime registration and status APIs
+    effect:
+      zh-CN: 允许授权组件调用 NUT 运行时管理接口
+      en: Allows authorized components to invoke NUT runtime management APIs
+  - permission: plugin.api:ups-core.ups.driver.register
+    purpose:
+      zh-CN: 启用时向 ups-core 注册 NUT 驱动能力
+      en: Register NUT driver capability with ups-core on enable
+    effect:
+      zh-CN: 使 ups-core 将 NUT 列为可用 UPS 驱动后端
+      en: Makes NUT available as a UPS driver backend in ups-core
+  - permission: plugin.api:ups-core.ups.driver.unregister
+    purpose:
+      zh-CN: 卸载时从 ups-core 注销 NUT 驱动能力
+      en: Unregister NUT driver capability from ups-core on unload
+    effect:
+      zh-CN: 卸载后阻止继续向未加载驱动派发请求
+      en: Prevents dispatching driver operations after unload
+  - permission: plugin.api:ups-core.ups.driver.report_snapshot
+    purpose:
+      zh-CN: 将周期采集或节点回传的 UPS 遥测快照上报给 ups-core
+      en: Report polled or node-submitted UPS telemetry snapshots to ups-core
+    effect:
+      zh-CN: 触发 ups-core 状态解析、时序落盘与告警事件评估
+      en: Triggers ups-core status parsing, telemetry ingestion, and alert evaluation
+  - permission: plugin.api:ups-core.ups.driver.report_capabilities
+    purpose:
+      zh-CN: 将探测到的 UPS 变量、instcmd 与可写变量上报给 ups-core
+      en: Report probed UPS variables, instcmds, and writable variables to ups-core
+    effect:
+      zh-CN: 刷新 ups-core 中的设备可控制能力清单
+      en: Updates device capability inventory in ups-core
+  - permission: plugin.api:ups-core.ups.driver.report_discovery
+    purpose:
+      zh-CN: 将节点异步发现并补充厂商匹配后的 UPS 候选设备列表上报给 ups-core
+      en: Report asynchronously discovered node UPS candidates enriched with vendor matching to ups-core
+    effect:
+      zh-CN: 使 ups-core 接收并呈现节点异步设备发现结果
+      en: Allows ups-core to receive and surface asynchronous node discovery results
+  - permission: plugin.api:ups-core.ups.vendor.match
+    purpose:
+      zh-CN: 在设备发现或能力探测阶段查询 ups-core 厂商画像匹配结果
+      en: Query ups-core vendor profile match during discovery or capability probing
+    effect:
+      zh-CN: 自动补充厂商识别信息与驱动 quirks
+      en: Enriches discovered devices with vendor identity and driver quirks
+  - permission: plugin.api:ups-core.ups.protection.report_offline_run
+    purpose:
+      zh-CN: 节点重连后将 ups-guard 离线保护执行记录补报给 ups-core
+      en: Report offline ups-guard protection executions to ups-core upon reconnect
+    effect:
+      zh-CN: 使 ups-core 审计和记录离线期间的保护运行历史
+      en: Records offline protection run history in ups-core
+  - permission: plugin.hook
+    purpose:
+      zh-CN: 响应 ups-core 触发的 ups.driver.* 驱动契约 Hook
+      en: Handle ups.driver.* driver contract hooks invoked by ups-core
+    effect:
+      zh-CN: 提供 NUT 的发现、配置、快照、能力探测与指令执行实现
+      en: Provides NUT discovery, configuration, snapshot, capability probing, and instcmd execution
+  - permission: plugin.secret.read
+    purpose:
+      zh-CN: 仅在渲染 NUT 配置或执行认证指令时读取宿主加密 Secret 凭据
+      en: Read encrypted host secrets only when rendering NUT configs or executing authenticated commands
+    effect:
+      zh-CN: 明文凭据绝不写入日志、数据库或 API 响应
+      en: Plaintext credentials are never logged, persisted to database, or returned in responses
+  - permission: file.read
+    purpose:
+      zh-CN: 读取本插件托管目录中的 NUT 配置文件与运行时制品元数据
+      en: Read NUT configuration files and runtime artifact metadata in plugin storage
+    effect:
+      zh-CN: 仅限 ups-driver-nut 自有存储命名空间
+      en: Restricted to ups-driver-nut storage namespace
+  - permission: file.write
+    purpose:
+      zh-CN: 在本插件私有存储目录渲染写入 NUT 配置文件与状态文件
+      en: Write rendered NUT configuration and state files in plugin storage
+    effect:
+      zh-CN: 仅限 ups-driver-nut 自有存储命名空间
+      en: Restricted to ups-driver-nut storage namespace
+  - permission: worker.handler
+    purpose:
+      zh-CN: 注册并执行 10 秒周期采集后台任务处理器
+      en: Register and execute 10-second periodic polling worker handler
+    effect:
+      zh-CN: 在受控 worker 队列中完成宿主机与节点 UPS 采样
+      en: Polls host and node UPS targets inside controlled worker queue
+  - permission: worker.enqueue
+    purpose:
+      zh-CN: 接收宿主调度器按 10 秒周期入队的 NUT 采集任务
+      en: Enqueue periodic NUT polling tasks from host scheduler
+    effect:
+      zh-CN: 周期任务通过宿主 worker 队列执行
+      en: Periodic polling executes via host-managed worker queue
+  - permission: plugin.scheduler.register
+    purpose:
+      zh-CN: 注册每 10 秒执行一次的 NUT 全量轮询采集调度任务
+      en: Register 10-second periodic NUT poll_all scheduler job
+    effect:
+      zh-CN: 驱动已配置 UPS 设备的状态与遥测持续更新
+      en: Drives continuous status and telemetry updates for configured UPS devices
+  - permission: plugin.scheduler.manage
+    purpose:
+      zh-CN: 管理本插件注册的 NUT 轮询调度任务
+      en: Manage own registered NUT polling scheduler jobs
+    effect:
+      zh-CN: 仅限管理 ups-driver-nut 自有调度任务
+      en: Restricted to ups-driver-nut own scheduler jobs
+  - permission: event.publish
+    purpose:
+      zh-CN: 发布 NUT 运行时部署、配置下发及节点采样状态事件
+      en: Publish NUT runtime deployment, config sync, and node snapshot events
+    effect:
+      zh-CN: 供核心或保护策略插件订阅状态变化
+      en: Consumed by core or protection policy plugins
+  - permission: api.route
+    purpose:
+      zh-CN: 注册 NUT 运行时包管理、托管进程查询与设备发现 HTTP API 路由
+      en: Register HTTP API routes for NUT runtime management, process inspection, and discovery
+    effect:
+      zh-CN: 管理员可通过受权 API 注册运行时包与查看托管进程状态
+      en: Admins can register runtime packages and inspect managed process status via authorized APIs
+  - permission: cache.read
+    purpose:
+      zh-CN: 读取 NUT 轮询退避状态与节点操作结果缓存
+      en: Read NUT poll backoff state and node operation result cache
+    effect:
+      zh-CN: 仅访问 ups-driver-nut 声明的缓存命名空间
+      en: Restricted to ups-driver-nut declared cache namespaces
+  - permission: cache.write
+    purpose:
+      zh-CN: 写入 NUT 轮询退避状态、节点输出片段与操作结果缓存
+      en: Write NUT poll backoff state, node output chunks, and operation results to cache
+    effect:
+      zh-CN: 仅写入 ups-driver-nut 声明的缓存命名空间
+      en: Writes only to ups-driver-nut declared cache namespaces
+
+system_services:
+  nodes:
+    - operation: count.read
+      purpose:
+        zh-CN: 在关机指令回执后核实目标节点连接已离线
+        en: Confirm target node disconnection after shutdown acknowledgement
+
+cache_namespaces:
+  - name: nut_poll_state
+    operations: [get, set, delete]
+    key_fields:
+      - name: ups_id
+        type: str
+        max_length: 64
+    default_ttl_seconds: 300
+    max_ttl_seconds: 86400
+    max_value_bytes: 16384
+    sensitive: false
+    loss_tolerance: recoverable
+    recovery: rebuild_from_target_config
+  - name: nut_node_ops
+    operations: [get, set, delete]
+    key_fields:
+      - name: request_id
+        type: str
+        max_length: 128
+    default_ttl_seconds: 300
+    max_ttl_seconds: 3600
+    max_value_bytes: 262144
+    sensitive: false
+    loss_tolerance: recoverable
+    recovery: re_dispatch_node_action
+  - name: nut_node_output
+    operations: [get, set, delete]
+    key_fields:
+      - name: request_id
+        type: str
+        max_length: 128
+      - name: stream
+        type: enum
+        enum_values: [stdout, stderr]
+    default_ttl_seconds: 300
+    max_ttl_seconds: 3600
+    max_value_bytes: 262144
+    sensitive: false
+    loss_tolerance: acceptable
+    recovery: ignore_partial_output
+
+database_models:
+  - name: NutManagedTarget
+    table: ups_nut_managed_targets
+    fields:
+      id: { type: uuid, primary_key: true }
+      ups_id: { type: uuid, unique: true, index: true }
+      access_mode: { type: str, max_length: 16, default: "host", index: true }
+      node_uuid: { type: str, max_length: 64, default: "", index: true }
+      driver: { type: str, max_length: 64, default: "usbhid-ups" }
+      port: { type: str, max_length: 256, default: "auto" }
+      ups_name: { type: str, max_length: 64, default: "" }
+      params_json: { type: json, default: "{}" }
+      secret_ref: { type: str, max_length: 256, default: "" }
+      poll_interval_seconds: { type: int, default: 10 }
+      host_port: { type: int, default: 13493 }
+      enabled: { type: bool, default: true, index: true }
+      version: { type: int, default: 1 }
+      idempotency_key: { type: str, max_length: 128, unique: true }
+      created_at: { type: datetime, auto_now_add: true }
+      updated_at: { type: datetime, auto_now: true }
+    indexes:
+      - fields: [access_mode, enabled]
+        name: ups_nut_mode_enabled_idx
+      - fields: [node_uuid, enabled]
+        name: ups_nut_node_enabled_idx
+    access:
+      operations: [get, list, count, create, update, delete]
+      readable_fields:
+        - id
+        - ups_id
+        - access_mode
+        - node_uuid
+        - driver
+        - port
+        - ups_name
+        - params_json
+        - secret_ref
+        - poll_interval_seconds
+        - host_port
+        - enabled
+        - version
+        - created_at
+        - updated_at
+      writable_fields:
+        - ups_id
+        - access_mode
+        - node_uuid
+        - driver
+        - port
+        - ups_name
+        - params_json
+        - secret_ref
+        - poll_interval_seconds
+        - host_port
+        - enabled
+      filters:
+        ups_id: [eq]
+        access_mode: [eq]
+        node_uuid: [eq]
+        enabled: [eq]
+      ordering: [id, created_at, ups_id]
+      max_page_size: 200
+      scope: { kind: plugin }
+      concurrency: { version_field: version, idempotency_field: idempotency_key }
+    relations: []
+
+security_matrix:
+  - id: ups_driver_nut.config_and_sandbox_isolation
+    area: ups
+    surface: NUT config generation, host_process loopback/exec_once, and node_bundle AST sandbox
+    required_permissions: [host.process.managed, node.action, node.action.critical, plugin.secret.read]
+    must_cover:
+      - NUT 配置文件渲染禁止换行、引号、反斜杠或 section 头注入
+      - SNMP 凭据与 NUT 密码仅渲染或指令认证时从 ctx.secrets 读取，严禁进入日志、缓存或 API 响应
+      - 宿主与节点 upsd 均强制只监听 127.0.0.1 回环地址，节点采样不直接连接节点 3493 端口
+      - 节点 bundle 严格通过 NodePluginSandbox AST 白名单扫描并强制设备仅授权给 nut 用户
+      - 所有 API 与 node_action 严格拒绝未声明未知字段与越权访问

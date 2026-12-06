@@ -1,0 +1,59 @@
+id: ups-vendor-huawei
+group: ups
+name: UPS 厂商适配 — Huawei
+version: 1.0.0
+author: Tenon
+description: 提供华为 UPS2000/UPS5000/FusionPower 的 SNMP sysObjectID 2011、串口/USB Modbus 识别规则、NUT 驱动参数模板与告警码映射
+api_version: 2
+sdk_version: "^3.0"
+icon: mdi-transmission-tower
+test_placement: plugin_only
+
+i18n:
+  zh-CN:
+    name: UPS 厂商适配 — 华为
+    description: 华为 UPS 识别规则、huawei-ups2000 / snmp-ups 参数模板与告警映射
+  en:
+    name: UPS Vendor Profile — Huawei
+    description: Huawei UPS match rules, huawei-ups2000 / snmp-ups templates, and alarm mappings
+
+dependencies:
+  - id: ups-core
+    version: ">=1.0.0"
+
+permissions:
+  - permission: plugin.hook:ups-core.ups.vendor_profile.describe
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.describe
+      en: Allow the core to invoke ups.vendor_profile.describe
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook:ups-core.ups.vendor_profile.match
+    purpose:
+      zh-CN: 允许核心调用 ups.vendor_profile.match
+      en: Allow the core to invoke ups.vendor_profile.match
+    effect:
+      zh-CN: 仅开放此已声明 Hook 的跨插件调用
+      en: Permit cross-plugin calls only for this declared hook
+  - permission: plugin.hook
+    purpose:
+      zh-CN: 暴露华为厂商画像与身份匹配 Hook 供 ups-core 查询
+      en: Expose Huawei vendor profile describe and match hooks for ups-core
+    effect:
+      zh-CN: ups-core 可读取华为识别规则与 NUT 参数模板
+      en: ups-core can query Huawei match rules and NUT parameter templates
+  - permission: plugin.api:ups-core.ups.vendor.register
+    purpose:
+      zh-CN: 启用时向 ups-core 注册华为厂商画像
+      en: Register Huawei vendor profile with ups-core on enable
+    effect:
+      zh-CN: 在 UPS 添加与自动发现流程中提供华为厂商支持
+      en: Enables Huawei vendor support in UPS setup and discovery
+  - permission: plugin.api:ups-core.ups.vendor.unregister
+    purpose:
+      zh-CN: 卸载时从 ups-core 注销华为厂商画像
+      en: Unregister Huawei vendor profile from ups-core on unload
+    effect:
+      zh-CN: 避免卸载后继续命中已停用的厂商规则
+      en: Prevents stale Huawei vendor matching after unload

@@ -1,0 +1,73 @@
+ARG BASE_IMAGE=debian:bookworm-slim
+FROM ${BASE_IMAGE}
+
+ARG NUT_VERSION=2.8.5
+ARG NUT_URL=https://networkupstools.org/source/2.8/nut-2.8.5.tar.gz
+ARG NUT_SHA256=18bf32e59eb764b13da3c4fa70384926d7fa584cb31d2fe7f137a570633eeec1
+ARG TARGET_ARCH=x86_64
+ARG DEBIAN_MIRROR=
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV NUT_VERSION=${NUT_VERSION}
+ENV NUT_URL=${NUT_URL}
+ENV NUT_SHA256=${NUT_SHA256}
+ENV TARGET_ARCH=${TARGET_ARCH}
+
+RUN set -eu; \
+    if [ -n "${DEBIAN_MIRROR}" ] && [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      if grep -q "deb.debian.org" /etc/apt/sources.list.d/debian.sources; then \
+        sed -i "s|deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
+      fi; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      build-essential \
+      pkg-config \
+      patchelf \
+      file \
+      binutils \
+      ca-certificates \
+      libusb-1.0-0-dev \
+      libsnmp-dev \
+      libmodbus-dev \
+      libneon27-dev \
+      libssl-dev \
+      libltdl-dev; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY nut-${NUT_VERSION}.tar.gz /tmp/nut-${NUT_VERSION}.tar.gz
+
+RUN set -eu; \
+    echo "${NUT_SHA256}  /tmp/nut-${NUT_VERSION}.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/nut-${NUT_VERSION}.tar.gz -C /tmp; \
+    cd "/tmp/nut-${NUT_VERSION}"; \
+    ./configure \
+      --prefix=/opt/nut \
+      --sysconfdir=/opt/nut/etc \
+      --with-statepath=/var/run/nut \
+      --with-drvpath=/opt/nut/libexec \
+      --with-user=root \
+      --with-group=root \
+      --with-usb=yes \
+      --with-serial=yes \
+      --with-snmp=yes \
+      --with-modbus=yes \
+      --with-neon=yes \
+      --with-ssl=yes \
+      --with-openssl \
+      --with-libltdl=yes \
+      --with-nut-scanner=yes \
+      --without-doc \
+      --without-avahi \
+      --without-powerman \
+      --without-ipmi \
+      --without-freeipmi; \
+    make -j"$(nproc)"; \
+    make install
+
+COPY package_runtime.sh /usr/local/bin/package_runtime.sh
+COPY ups_guard.py /tmp/ups_guard.py
+RUN chmod +x /usr/local/bin/package_runtime.sh && /usr/local/bin/package_runtime.sh
+
+FROM scratch AS artifact
+COPY --from=0 /out/ /

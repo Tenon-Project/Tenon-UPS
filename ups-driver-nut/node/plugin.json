@@ -1,0 +1,172 @@
+{
+  "id": "ups-driver-nut",
+  "name": "ups-driver-nut-node",
+  "version": "1.0.0",
+  "description": "Tenon NUT 节点侧运行时部署、设备授权、服务托管与本地采样插件包",
+  "handler": "handler.py",
+  "permissions": [
+    "node.action",
+    "node.action.critical",
+    "runtime.workspace",
+    "runtime.artifact.download",
+    "runtime.device.read",
+    "runtime.device.access",
+    "runtime.service",
+    "runtime.process",
+    "runtime.system.power"
+  ],
+  "runtime_capabilities": [
+    "workspace",
+    "artifact.download",
+    "archive.extract",
+    "device.enumerate",
+    "device.access",
+    "service.managed",
+    "process.exec",
+    "system.power"
+  ],
+  "node_actions": [
+    {
+      "name": "deploy_runtime",
+      "direction": "panel_to_node",
+      "handler": "handle_deploy_runtime",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 300
+    },
+    {
+      "name": "discover",
+      "direction": "panel_to_node",
+      "handler": "handle_discover",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 60
+    },
+    {
+      "name": "apply_config",
+      "direction": "panel_to_node",
+      "handler": "handle_apply_config",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 60
+    },
+    {
+      "name": "snapshot",
+      "direction": "panel_to_node",
+      "handler": "handle_snapshot",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "instcmd",
+      "direction": "panel_to_node",
+      "handler": "handle_instcmd",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "apply_policy",
+      "direction": "panel_to_node",
+      "handler": "handle_apply_policy",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "probe_capabilities",
+      "direction": "panel_to_node",
+      "handler": "handle_probe_capabilities",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "cancel_protection",
+      "direction": "panel_to_node",
+      "handler": "handle_cancel_protection",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 30
+    },
+    {
+      "name": "protection_action",
+      "direction": "panel_to_node",
+      "handler": "handle_protection_action",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 60
+    },
+    {
+      "name": "wake_node",
+      "direction": "panel_to_node",
+      "handler": "handle_wake_node",
+      "needs_signature": true,
+      "critical": true,
+      "protocol_version": 1,
+      "channel": "command",
+      "timeout_seconds": 15
+    },
+    {
+      "name": "offline_execution_report",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    },
+    {
+      "name": "state_changed",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    },
+    {
+      "name": "output",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    },
+    {
+      "name": "snapshot_report",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    },
+    {
+      "name": "capabilities_report",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    },
+    {
+      "name": "discover_report",
+      "direction": "node_to_panel",
+      "needs_signature": true,
+      "protocol_version": 1,
+      "channel": "telemetry"
+    }
+  ]
+}

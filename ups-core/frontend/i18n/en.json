@@ -1,0 +1,258 @@
+{
+  "api": {
+    "plugin": {
+      "ups_core": {
+        "created": "UPS device created",
+        "updated": "UPS device updated",
+        "deleted": "UPS device deleted",
+        "notFound": "UPS device or event not found",
+        "versionConflict": "Record was modified concurrently, please refresh",
+        "invalidJson": "Invalid JSON request body"
+      }
+    }
+  },
+  "plugin": {
+    "ups-core": {
+      "menu": {
+        "title": "UPS Power"
+      },
+      "title": "UPS Power Management",
+      "subtitle": "Live UPS telemetry, connection setup, power topology, and protection policies",
+      "kpi": {
+        "total": "Total UPS",
+        "onBattery": "On Battery",
+        "alerts": "Alerts / Issues",
+        "affectedNodes": "Affected Nodes"
+      },
+      "view": {
+        "list": "List",
+        "topology": "Topology",
+        "policy": "Policies"
+      },
+      "actions": {
+        "addUps": "Add UPS",
+        "autoDiscover": "Auto Discover",
+        "refresh": "Refresh",
+        "policy": "Protection Policy",
+        "edit": "Edit",
+        "delete": "Delete",
+        "refreshCapabilities": "Refresh Capabilities",
+        "ack": "Acknowledge",
+        "vendorMatch": "Match Vendor",
+        "confirm": "Confirm",
+        "cancel": "Cancel",
+        "close": "Close",
+        "save": "Save"
+      },
+      "filters": {
+        "keyword": "Search UPS name",
+        "status": "Status",
+        "accessMode": "Access Mode",
+        "all": "All"
+      },
+      "table": {
+        "status": "Status",
+        "nameModel": "Name / Model",
+        "accessPoint": "Access Point",
+        "powerSource": "Source",
+        "charge": "Charge",
+        "load": "Load",
+        "runtime": "Runtime",
+        "temperature": "Temp",
+        "healthScore": "Health",
+        "nodesCount": "Nodes",
+        "actions": "Actions"
+      },
+      "status": {
+        "online": "Online",
+        "charging": "Charging",
+        "on_battery": "On Battery",
+        "alarm": "Alarm",
+        "critical": "Critical",
+        "warning": "Warning",
+        "fsd": "Forced Shutdown",
+        "stale": "Data Stale",
+        "lost": "Comm Lost",
+        "unknown": "Unknown"
+      },
+      "powerSource": {
+        "mains": "Mains",
+        "battery": "Battery",
+        "bypass": "Bypass",
+        "off": "Off",
+        "unknown": "Unknown"
+      },
+      "accessMode": {
+        "host": "Host Direct (USB/Serial)",
+        "node": "Node Direct (USB/Serial)",
+        "network": "Network SNMP"
+      },
+      "drawer": {
+        "liveMetrics": "Live Metrics",
+        "trends24h": "24h Trend",
+        "capabilities": "Instant Commands",
+        "associatedNodes": "Associated Nodes",
+        "recentEvents": "Recent Events",
+        "noTrendData": "No 24h telemetry samples available yet",
+        "noCapabilities": "No commands probed yet. Click Refresh Capabilities.",
+        "noNodes": "No nodes linked to this UPS yet",
+        "noEvents": "No recent events",
+        "rawStatus": "Raw NUT Status",
+        "lastSeen": "Last Seen",
+        "inputVoltage": "Input Voltage",
+        "outputVoltage": "Output Voltage",
+        "realPower": "Real Power",
+        "apparentPower": "Apparent Power",
+        "confirmCmdTitle": "Confirm Instant Command",
+        "confirmCmdDesc": "Execute instant command '{command}' on this UPS? This may affect load output or alarms."
+      },
+      "dialog": {
+        "createTitle": "Add UPS Device",
+        "editTitle": "Edit UPS Device",
+        "deleteTitle": "Delete UPS Device",
+        "deleteConfirm": "Delete UPS '{name}' along with its connections and events? This cannot be undone.",
+        "name": "Device Name",
+        "location": "Location",
+        "description": "Description",
+        "mfr": "Manufacturer",
+        "model": "Model",
+        "serial": "Serial Number",
+        "vendorId": "Vendor ID",
+        "accessMode": "Access Mode",
+        "nodeUuid": "Target Node",
+        "driver": "NUT Driver",
+        "port": "Port / IP Address",
+        "upsName": "NUT UPS Name",
+        "pollInterval": "Poll Interval (s)",
+        "snmpVersion": "SNMP Version",
+        "community": "SNMP Community (leave blank to keep)",
+        "secLevel": "SNMPv3 Security Level",
+        "secName": "SNMPv3 Username",
+        "authProtocol": "Auth Protocol",
+        "authPassword": "Auth Password (leave blank to keep)",
+        "privProtocol": "Privacy Protocol",
+        "privPassword": "Privacy Password (leave blank to keep)",
+        "hasSecretHint": "Encrypted credentials are stored by the host. Fill only when rotating secrets."
+      },
+      "discover": {
+        "title": "Auto Discover UPS Devices",
+        "scanTargets": "SNMP Subnets or IPs (comma-separated)",
+        "scanTargetsPlaceholder": "e.g. 192.168.1.0/24, 192.168.1.50",
+        "timeout": "Timeout (s)",
+        "startScan": "Scan",
+        "scanningNode": "Node discovery dispatched, waiting for results...",
+        "vendorModel": "Vendor / Model",
+        "driverPort": "Driver / Port",
+        "serial": "Serial",
+        "fillForm": "Use in Add Form",
+        "emptyResult": "No UPS devices discovered",
+        "promptHint": "Select an access point and click Scan",
+        "nodeRequired": "Please select a target node first",
+        "invalidTargets": "Please enter valid scan targets"
+      },
+      "topology": {
+        "title": "Power Topology",
+        "upsColumn": "UPS Devices",
+        "nodeColumn": "Managed Nodes",
+        "legendComm": "Comm Link (Dashed)",
+        "legendPowerOk": "Power Feed OK (Solid)",
+        "legendPowerWarn": "Power Feed Alert (Solid)",
+        "legendInsufficient": "Low Redundancy",
+        "addFeed": "Add Power Feed",
+        "editFeed": "Edit Power Feed",
+        "deleteFeed": "Delete Feed",
+        "editRequirement": "Node Power Requirements",
+        "pendingSource": "Selected UPS: {name}. Click a target node to connect.",
+        "dragHint": "Drag from a UPS port or click port then node to add a power feed",
+        "empty": "No UPS devices or managed nodes available",
+        "upsDevice": "UPS Device",
+        "targetNode": "Managed Node",
+        "psuSlot": "PSU Slot",
+        "weight": "Weight",
+        "notes": "Notes",
+        "enabled": "Enable Power Feed",
+        "minSupplies": "Minimum Supplies",
+        "priority": "Protection Priority",
+        "shutdownSeconds": "Shutdown Grace (s)",
+        "dependsOn": "Depends On Nodes",
+        "redundancyInsufficient": "Low Redundancy",
+        "redundancyOk": "Redundant",
+        "feedCreated": "Power feed added",
+        "feedUpdated": "Power feed updated",
+        "feedDeleted": "Power feed removed",
+        "reqUpdated": "Node requirements updated"
+      },
+      "policy": {
+        "title": "Protection Policies",
+        "create": "New Policy",
+        "edit": "Edit Policy",
+        "deleteConfirm": "Delete protection policy '{name}'?",
+        "empty": "No protection policies yet. Click New Policy to create one.",
+        "scopeGlobal": "Global",
+        "scopeUps": "Selected UPS",
+        "dryRun": "Dry Run",
+        "cooldown": "Cooldown (s)",
+        "name": "Policy Name",
+        "scopeKind": "Scope",
+        "targetUps": "Target UPS",
+        "enabled": "Enabled",
+        "rulesTitle": "Rule Chain",
+        "addRule": "Add Rule",
+        "triggerCondition": "Trigger",
+        "threshold": "Threshold",
+        "actionKind": "Action",
+        "delaySeconds": "Delay (s)",
+        "priority": "Priority",
+        "dependsOnRule": "Depends On Rule",
+        "noDependency": "None",
+        "requireApproval": "Require Approval",
+        "runsTitle": "Recent Protection Runs",
+        "runsEmpty": "No protection runs recorded yet",
+        "cancelRun": "Cancel",
+        "runCancelled": "Protection run cancelled",
+        "saved": "Protection policy saved",
+        "deleted": "Protection policy deleted",
+        "triggers": {
+          "on_battery": "On Battery",
+          "low_battery": "Low Battery",
+          "runtime_below": "Runtime Below",
+          "overload": "Overload",
+          "fault": "Fault",
+          "comm_lost": "Comm Lost"
+        },
+        "actions": {
+          "alert": "Send Alert",
+          "stop_tasks": "Stop Tasks",
+          "stop_vms": "Stop VMs",
+          "run_hook": "Run Hook",
+          "shutdown_node": "Shutdown Node",
+          "ups_shutdown_return": "UPS Shutdown & Return"
+        },
+        "runStates": {
+          "pending": "Pending",
+          "running": "Running",
+          "completed": "Completed",
+          "cancelled": "Cancelled",
+          "failed": "Failed"
+        }
+      },
+      "offlineProtectionScope": "Remote sampling loss only raises alerts. Offline shutdown requires fresh local samples and an active policy without approvals or action dependencies.",
+      "recovery": {
+        "title": "Power restoration", "refresh": "Refresh", "node": "Protected node", "method": "Restoration method", "charge": "Minimum charge (%)", "stability": "Stable mains duration (seconds)", "timeout": "Online confirmation timeout (seconds)", "sender": "Wake packet sender", "mac": "Target network MAC address", "subnet": "Target broadcast domain CIDR", "interface": "Sender interface IP in this broadcast domain", "bmc": "BMC management IP", "username": "BMC username", "replacePassword": "BMC password (blank to retain)", "password": "BMC password", "save": "Save restoration policy", "history": "Restoration history", "empty": "No restoration history", "state": "Status", "result": "Result", "failed": "Restoration incomplete. Check the connection and power supply.", "host": "Panel host", "disabled": "No automatic restoration", "automatic": "UPS power return and BIOS auto power-on", "wol": "Wake-on-LAN", "ipmi": "IPMI power-on", "required": "Complete this field", "invalid": "Check the entered value", "loadFailed": "Could not load data. Try again.", "saved": "Restoration policy saved", "saveFailed": "Could not save. Try again.",
+        "actions": "Actions", "retry": "Retry", "upsDelay": "Restore UPS output and wait for node power-on",
+        "states": { "scheduled": "Waiting for stable power", "running": "Waiting for node connection", "succeeded": "Online", "failed": "Restoration failed", "cancelled": "Cancelled" },
+        "errors": { "recovery_timeout": "The node did not reconnect before the deadline", "recovery_dispatch_failed": "The wake request could not be completed", "recovery_configuration_changed": "The policy changed; the previous restoration was cancelled" }
+      },
+      "health": {
+        "title": "Health and maintenance", "refresh": "Refresh", "loading": "Loading health data", "battery": "Battery records", "edit": "Edit", "remove": "Delete", "noBattery": "No battery records", "model": "Battery model", "installed": "Installation date", "lifespan": "Expected life (months)", "invalid": "Check the entered value", "notes": "Notes", "saveBattery": "Save battery record", "cancel": "Cancel", "maintenance": "Maintenance", "complete": "Complete", "noMaintenance": "No maintenance items", "itemTitle": "Item title", "required": "Complete this field", "addMaintenance": "Add maintenance item", "tests": "Device tests", "testType": "Test type", "confirmSingle": "I acknowledge the single supply test risk", "precheck": "Safety check", "passed": "Passed", "blocked": "Blocked", "startTest": "Start test", "noTests": "No test history", "schedule": "Scheduled tests", "enabled": "Enable scheduled tests", "interval": "Interval (days)", "hour": "Execution hour (UTC)", "minCharge": "Minimum charge (%)", "maxLoad": "Maximum load (%)", "saveSchedule": "Save schedule", "loadFailed": "Could not load data. Try again.", "saved": "Changes saved", "failed": "Operation failed. Try again.",
+        "types": { "quick": "Quick battery test", "deep": "Deep battery test", "panel": "Panel test", "calibrate": "Battery calibration" },
+        "checks": { "capability": "Device support", "online": "Fresh online sample", "battery_charge": "Battery charge", "load": "UPS load", "redundancy": "Supply redundancy", "protection_conflict": "Protection conflict", "single_flight": "No test already running" }
+      },
+      "widget": {
+        "title": "UPS Power Health",
+        "emptyHealthy": "All UPS units are healthy",
+        "openPage": "Open UPS Console"
+      }
+    }
+  }
+}
