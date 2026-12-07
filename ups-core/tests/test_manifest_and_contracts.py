@@ -62,7 +62,7 @@ def test_manifest_declares_group_permissions_and_all_models() -> None:
 
     perm_items = {item["permission"]: item for item in manifest["permission_items"]}
     assert set(perm_items.keys()) == {"view", "operate", "control", "policy"}
-    assert perm_items["control"]["risk_level"] == "critical"
+    assert perm_items["control"]["risk_level"] == "danger"
 
     models = {m["name"]: m for m in manifest["database_models"]}
     assert set(models.keys()) == EXPECTED_MODELS

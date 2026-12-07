@@ -272,7 +272,7 @@ permission_items:
     description:
       zh-CN: 执行 UPS 瞬间控制命令（蜂鸣器、自检、负载断电/重启等）与可写变量修改
       en: Execute UPS instant commands (beeper, self-test, outlet/load control) and writable variable updates
-    risk_level: critical
+    risk_level: danger
     label:
       zh-CN: 执行 UPS 控制指令
       en: Control UPS
