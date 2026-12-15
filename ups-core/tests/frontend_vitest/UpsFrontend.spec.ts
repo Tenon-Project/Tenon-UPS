@@ -10,6 +10,23 @@ vi.mock('@tenon/plugin-ui', () => ({
     props: ['option', 'loading', 'empty', 'emptyText', 'height'],
     template: '<div class="plugin-chart-stub" />',
   },
+  PluginStateView: {
+    name: 'PluginStateView',
+    props: ['state', 'title', 'description', 'retryText', 'skeletonVariant', 'skeletonRows', 'columns'],
+    emits: ['retry'],
+    template: `
+      <div class="plugin-state-view-stub" :data-state="state">
+        <div v-if="state === 'loading'" class="plugin-state-view-stub__loading" role="status" />
+        <div v-else-if="state === 'error'" class="plugin-state-view-stub__error">
+          <slot name="error"><span>{{ title }}</span><span>{{ description }}</span></slot>
+        </div>
+        <div v-else-if="state === 'empty'" class="plugin-state-view-stub__empty">
+          <slot name="empty"><span>{{ title }}</span><span>{{ description }}</span></slot>
+        </div>
+        <slot v-else />
+      </div>
+    `,
+  },
 }))
 
 // @ts-ignore - plugin SFC lives outside the web_develop TypeScript root.

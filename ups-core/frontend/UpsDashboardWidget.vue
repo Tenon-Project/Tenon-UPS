@@ -28,49 +28,45 @@
         </v-chip>
       </div>
 
-      <v-skeleton-loader v-if="loading" type="list-item-two-line@2" />
-
-      <v-alert v-else-if="errorMessage" type="error" variant="tonal" density="compact">
-        {{ errorMessage }}
-      </v-alert>
-
-      <div
-        v-else-if="abnormalDevices.length === 0"
-        class="d-flex align-center justify-center flex-grow-1 text-medium-emphasis text-body-2 py-4"
+      <PluginStateView
+        :state="loading ? 'loading' : errorMessage ? 'error' : abnormalDevices.length === 0 ? 'empty' : 'ready'"
+        :title="errorMessage ? tr('plugin.ups-core.widget.errorTitle', '加载失败') : tr('plugin.ups-core.widget.emptyHealthy', '所有 UPS 供电正常')"
+        :description="errorMessage || ''"
+        :skeleton-rows="2"
+        @retry="loadOverview"
       >
-        <v-icon icon="mdi-check-circle-outline" color="success" size="18" class="mr-2" />
-        {{ tr('plugin.ups-core.widget.emptyHealthy', '所有 UPS 供电正常') }}
-      </div>
-
-      <v-list v-else density="compact" class="pa-0 bg-transparent">
-        <v-list-item
-          v-for="item in abnormalDevices"
-          :key="item.id"
-          class="px-2 rounded mb-1 ups-widget-row"
-          @click="openUpsPage"
-        >
-          <template #prepend>
-            <span class="ups-dot mr-2" :class="`ups-dot--${statusTone(item.summaryStatus)}`" />
-          </template>
-          <v-list-item-title class="text-body-2 font-weight-medium">
-            {{ item.name }}
-          </v-list-item-title>
-          <v-list-item-subtitle class="text-caption">
-            {{ item.accessPoint || item.model || '-' }} · {{ statusLabel(item.summaryStatus) }}
-          </v-list-item-subtitle>
-          <template #append>
-            <div class="text-right text-caption">
-              <div>{{ item.batteryCharge ?? '--' }}%</div>
-              <div class="text-medium-emphasis">{{ item.upsLoad ?? '--' }}%</div>
-            </div>
-          </template>
-        </v-list-item>
-      </v-list>
+        <v-list density="compact" class="pa-0 bg-transparent">
+          <v-list-item
+            v-for="item in abnormalDevices"
+            :key="item.id"
+            class="px-2 rounded mb-1 ups-widget-row"
+            @click="openUpsPage"
+          >
+            <template #prepend>
+              <span class="ups-dot mr-2" :class="`ups-dot--${statusTone(item.summaryStatus)}`" />
+            </template>
+            <v-list-item-title class="text-body-2 font-weight-medium">
+              {{ item.name }}
+            </v-list-item-title>
+            <v-list-item-subtitle class="text-caption">
+              {{ item.accessPoint || item.model || '-' }} · {{ statusLabel(item.summaryStatus) }}
+            </v-list-item-subtitle>
+            <template #append>
+              <div class="text-right text-caption">
+                <div>{{ item.batteryCharge ?? '--' }}%</div>
+                <div class="text-medium-emphasis">{{ item.upsLoad ?? '--' }}%</div>
+              </div>
+            </template>
+          </v-list-item>
+        </v-list>
+      </PluginStateView>
     </v-card-text>
   </v-card>
 </template>
 
 <script>
+import { PluginStateView } from '@tenon/plugin-ui'
+
 const ABNORMAL_STATUSES = new Set([
   'on_battery',
   'alarm',
@@ -83,6 +79,7 @@ const ABNORMAL_STATUSES = new Set([
 
 export default {
   name: 'UpsDashboardWidget',
+  components: { PluginStateView },
   inject: ['httpClient'],
   props: {
     apiBase: { type: String, default: '' },
