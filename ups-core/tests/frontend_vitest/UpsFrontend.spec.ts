@@ -27,6 +27,9 @@ vi.mock('@tenon/plugin-ui', () => ({
       </div>
     `,
   },
+  // 趋势图直接复用宿主构造器；这里用轻量实现，断言插件只传数据与展示意图，
+  // 不重复实现 grid / legend / 主题配色。
+  buildLineOption: (input: Record<string, any>) => ({ __builder: 'buildLineOption', ...input }),
 }))
 
 // @ts-ignore - plugin SFC lives outside the web_develop TypeScript root.
@@ -69,6 +72,11 @@ const stubs = {
     template: '<aside v-if="modelValue" class="ups-drawer-stub"><slot /></aside>',
   },
   VRow: { template: '<div><slot /></div>' },
+  VCombobox: {
+    props: ['modelValue', 'items', 'label', 'disabled'],
+    emits: ['update:modelValue'],
+    template: `<input :value="modelValue" :disabled="disabled" @input="$emit('update:modelValue', $event.target.value)" />`,
+  },
   VSelect: {
     props: ['modelValue', 'items', 'label', 'disabled'],
     emits: ['update:modelValue'],
@@ -146,6 +154,71 @@ describe('ups-core frontend components', () => {
     expect(wrapper.findAll('button').some(button => ['确认', '添加 UPS', '编辑'].includes(button.text()))).toBe(false)
     await (wrapper.vm as any).ackEvent(event)
     expect(httpClient.post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('builds the 24h trend chart through the host builder so colors follow the theme', async () => {
+    const upsId = '22222222-2222-2222-2222-222222222222'
+    const httpClient = makeHttpMock({
+      get: async (url: string) => {
+        if (url.endsWith('/devices')) {
+          return { data: { items: [{ id: upsId, name: '趋势 UPS', summaryStatus: 'online' }], summary: {} } }
+        }
+        if (url.endsWith(`/devices/${upsId}`)) {
+          return { data: { id: upsId, name: '趋势 UPS', recentEvents: [] } }
+        }
+        if (url.endsWith('/trends')) {
+          return {
+            data: {
+              series: {
+                battery_charge_pct: [
+                  { ts: 1766000000000, value: 100 },
+                  { ts: 1766003600000, value: 98 },
+                ],
+                ups_load_pct: [
+                  { ts: 1766000000000, value: 32 },
+                  { ts: 1766003600000, value: 35 },
+                ],
+              },
+            },
+          }
+        }
+        return undefined
+      },
+    })
+
+    const wrapper = mount(UpsPage, {
+      props: { apiBase: '/plugins-mock/ups-core' },
+      global: {
+        mocks: { $t: (key: string) => key, $te: () => false },
+        provide: { httpClient, pluginFrontendHost: { hasPermission: () => true } },
+        stubs,
+      },
+    })
+    await flushPromises()
+    await wrapper.find('.ups-table-row').trigger('click')
+    await flushPromises()
+
+    const option = (wrapper.vm as any).trendChartOption
+
+    // 走宿主共享构造器，而不是在插件里手写 legend / grid / 轴色。
+    expect(option.__builder).toBe('buildLineOption')
+    // 交给注册主题配色，插件不再自己判断深浅色，避免主题探测失效后文字看不清。
+    expect(option.themeDriven).toBe(true)
+    expect(option.xAxisType).toBe('time')
+    expect(option.min).toBe(0)
+    expect(option.max).toBe(100)
+    expect(option.series.map((item: { label: string }) => item.label)).toEqual(['电量', '负载'])
+    // 数据点必须是 [时间戳, 数值] 二元组，否则 time 轴会把下标当 1970 年渲染。
+    expect(option.series[0].data).toEqual([
+      [1766000000000, 100],
+      [1766003600000, 98],
+    ])
+    expect(option.series[1].data).toEqual([
+      [1766000000000, 32],
+      [1766003600000, 35],
+    ])
+
     wrapper.unmount()
   })
 

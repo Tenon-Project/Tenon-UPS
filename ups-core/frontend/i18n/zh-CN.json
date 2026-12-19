@@ -140,7 +140,7 @@
         "scanTargetsPlaceholder": "例如 192.168.1.0/24, 192.168.1.50",
         "timeout": "超时（秒）",
         "startScan": "开始扫描",
-        "scanningNode": "节点正在异步扫描设备，等待结果回传...",
+        "scanningNode": "正在扫描设备，请稍候…",
         "vendorModel": "厂商 / 型号",
         "driverPort": "驱动 / 端口",
         "serial": "序列号",

@@ -91,6 +91,9 @@ def test_sse_ticket_and_frontend_wire_contract(ups_host) -> None:
     ticket_res = routes.route_stream_ticket(ctx, host.request("POST", "/streams/status/ticket"))
     assert ticket_res["status"] == 1
     assert "url" in ticket_res["data"]
+    again = routes.route_stream_ticket(ctx, host.request("GET", "/streams/status/ticket"))
+    assert again["status"] == 1
+    assert "url" in again["data"]
 
     adapter_src = inspect.getsource(RealtimeStreamPortAdapter)
     assert '"event_type"' in adapter_src

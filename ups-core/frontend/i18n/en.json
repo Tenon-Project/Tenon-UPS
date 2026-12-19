@@ -140,7 +140,7 @@
         "scanTargetsPlaceholder": "e.g. 192.168.1.0/24, 192.168.1.50",
         "timeout": "Timeout (s)",
         "startScan": "Scan",
-        "scanningNode": "Node discovery dispatched, waiting for results...",
+        "scanningNode": "Scanning for devices…",
         "vendorModel": "Vendor / Model",
         "driverPort": "Driver / Port",
         "serial": "Serial",

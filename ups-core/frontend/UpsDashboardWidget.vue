@@ -33,7 +33,7 @@
         :title="errorMessage ? tr('plugin.ups-core.widget.errorTitle', '加载失败') : tr('plugin.ups-core.widget.emptyHealthy', '所有 UPS 供电正常')"
         :description="errorMessage || ''"
         :skeleton-rows="2"
-        @retry="loadOverview"
+        @retry="loadWidget"
       >
         <v-list density="compact" class="pa-0 bg-transparent">
           <v-list-item

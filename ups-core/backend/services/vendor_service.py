@@ -58,9 +58,9 @@ def _sync_vendor_profiles_from_hooks(ctx: PluginContext) -> None:
                 continue
 
 
-def list_vendor_profiles(ctx: PluginContext | None = None) -> tuple[VendorProfileSpec, ...]:
+def list_vendor_profiles(ctx: PluginContext | None = None, *, refresh: bool = False) -> tuple[VendorProfileSpec, ...]:
     """返回所有已注册的厂商画像（必要时向已启用厂商插件拉取最新声明）。"""
-    if ctx is not None and not _VENDOR_PROFILES:
+    if ctx is not None and (refresh or not _VENDOR_PROFILES):
         _sync_vendor_profiles_from_hooks(ctx)
     return tuple(sorted(_VENDOR_PROFILES.values(), key=lambda item: item.vendor_id))
 

@@ -529,7 +529,7 @@ def route_event_ack(ctx: PluginContext, request: object, event_id: str, **_kwarg
 @plugin.route("vendors", methods=["GET"], required_permission=PERM_VIEW)
 def route_vendors_list(ctx: PluginContext, request: object, **_kwargs: object) -> object:
     """列出已启用的 UPS 厂商画像及参数模板。"""
-    profiles = [serialize_vendor_profile(spec) for spec in list_vendor_profiles(ctx)]
+    profiles = [serialize_vendor_profile(spec) for spec in list_vendor_profiles(ctx, refresh=True)]
     return api_success(data={"items": profiles, "total": len(profiles)})
 
 

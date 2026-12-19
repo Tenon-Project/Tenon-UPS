@@ -516,7 +516,7 @@
             class="mb-3"
           >
             <div class="d-flex align-center justify-space-between ga-2">
-              <span>{{ tr('plugin.ups-core.discover.scanningNode', '节点正在异步扫描设备，等待结果回传...') }}</span>
+              <span>{{ tr('plugin.ups-core.discover.scanningNode', '正在扫描设备，请稍候…') }}</span>
               <v-btn size="x-small" variant="text" @click="pollPendingDiscoveryNow">
                 {{ tr('plugin.ups-core.actions.refresh', '刷新') }}
               </v-btn>
@@ -544,7 +544,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!discoverDialog.results.length">
+              <tr v-if="!discoverDialog.results.length && !discoverDialog.errors.length && !discoverDialog.scanning">
                 <td colspan="4" class="text-center py-6 text-medium-emphasis">
                   {{
                     discoverDialog.hasScanned
@@ -610,16 +610,23 @@
                 />
               </v-col>
               <v-col cols="12" sm="6">
-                <v-text-field
+                <v-combobox
                   v-model="formDialog.location"
+                  hide-details
+                  :items="[...new Set([...devices.map(device => device.location).filter(Boolean), '机房', '配电间', '机柜', '办公室'])]"
+                  :return-object="false"
                   :label="tr('plugin.ups-core.dialog.location', '安装位置')"
                   density="compact"
                   variant="outlined"
                 />
               </v-col>
               <v-col cols="12" sm="4">
-                <v-text-field
+                <v-combobox
                   v-model="formDialog.mfr"
+                  hide-details
+                  :items="vendorOptions"
+                  :return-object="false"
+                  @update:model-value="formDialog.vendorId = ''; formDialog.matchLabel = ''"
                   :label="tr('plugin.ups-core.dialog.mfr', '制造商 (MFR)')"
                   density="compact"
                   variant="outlined"
@@ -628,6 +635,8 @@
               <v-col cols="12" sm="4">
                 <v-text-field
                   v-model="formDialog.model"
+                  hide-details
+                  @update:model-value="formDialog.vendorId = ''; formDialog.matchLabel = ''"
                   :label="tr('plugin.ups-core.dialog.model', '型号')"
                   density="compact"
                   variant="outlined"
@@ -635,7 +644,7 @@
               </v-col>
               <v-col cols="12" sm="4" class="d-flex align-center">
                 <v-btn
-                  size="small"
+                  height="40"
                   variant="tonal"
                   color="primary"
                   block
@@ -646,6 +655,9 @@
                 </v-btn>
               </v-col>
 
+              <v-col v-if="formDialog.matchLabel" cols="12" role="status" class="py-0">
+                {{ formDialog.matchLabel }}
+              </v-col>
               <v-col cols="12" sm="6">
                 <v-select
                   v-model="formDialog.accessMode"
@@ -839,7 +851,7 @@
 </template>
 
 <script>
-import { PluginChart } from '@tenon/plugin-ui'
+import { PluginChart, buildLineOption } from '@tenon/plugin-ui'
 import UpsPolicyView from './UpsPolicyView.vue'
 import UpsTopologyView from './UpsTopologyView.vue'
 import UpsHealthPanel from './UpsHealthPanel.vue'
@@ -861,6 +873,7 @@ export default {
       loading: false,
       errorMessage: '',
       devices: [],
+      vendorOptions: [],
       nodes: [],
       summary: { total: 0, onBatteryCount: 0, alertCount: 0, affectedNodeCount: 0 },
       filters: {
@@ -1002,43 +1015,29 @@ export default {
     },
     trendChartOption() {
       const series = this.drawer.trends?.series || {}
-      const textColor = this.$vuetify?.theme?.global?.current?.dark ? '#e5e7eb' : '#344054'
-      const charge = (series.battery_charge_pct || []).map((pt) => [pt.ts, pt.value])
-      const load = (series.ups_load_pct || []).map((pt) => [pt.ts, pt.value])
-      return {
-        tooltip: { trigger: 'axis' },
-        legend: {
-          textStyle: { color: textColor },
-          data: [
-            this.tr('plugin.ups-core.table.charge', '电量'),
-            this.tr('plugin.ups-core.table.load', '负载'),
-          ],
-        },
-        grid: { left: 40, right: 16, top: 32, bottom: 28 },
-        xAxis: { type: 'time', axisLabel: { color: textColor } },
-        yAxis: { type: 'value', min: 0, max: 100, axisLabel: { color: textColor } },
+      const charge = (series.battery_charge_pct || []).map((pt) => [Number(pt.ts), Number(pt.value)])
+      const load = (series.ups_load_pct || []).map((pt) => [Number(pt.ts), Number(pt.value)])
+      return buildLineOption({
+        labels: [],
+        xAxisType: 'time',
+        // 配电量 / 负载都固定在 0-100，纵轴不留自适应余量，便于横向读数。
+        min: 0,
+        max: 100,
+        valueFormatter: (value) => `${value}%`,
+        showLegend: true,
+        themeDriven: true,
+        padding: { top: 16, right: 16, bottom: 36, left: 8 },
         series: [
-          {
-            name: this.tr('plugin.ups-core.table.charge', '电量'),
-            type: 'line',
-            smooth: true,
-            showSymbol: false,
-            data: charge,
-          },
-          {
-            name: this.tr('plugin.ups-core.table.load', '负载'),
-            type: 'line',
-            smooth: true,
-            showSymbol: false,
-            data: load,
-          },
+          { label: this.tr('plugin.ups-core.table.charge', '电量'), data: charge },
+          { label: this.tr('plugin.ups-core.table.load', '负载'), data: load },
         ],
-      }
+      })
     },
   },
   mounted() {
     this.reloadDevices()
     this.loadNodes()
+    this.loadVendors()
     this.connectStatusStream()
   },
   beforeUnmount() {
@@ -1105,7 +1104,7 @@ export default {
         accessMode: 'host',
         nodeUuid: '',
         scanTargetsText: '',
-        timeoutSeconds: 15,
+        timeoutSeconds: 40,
         results: [],
         pendingRequestIds: [],
         errors: [],
@@ -1221,6 +1220,17 @@ export default {
         this.drawer.trendLoading = false
       }
     },
+    async loadVendors() {
+      try {
+        const payload = this.payloadOf(await this.requireClient().get(`${this.apiBase}/vendors`))
+        this.vendorOptions = (payload?.items || []).map(v => ({
+          title: v.display_name_zh || v.display_name || v.vendor_id,
+          value: v.display_name || v.vendor_id,
+        }))
+      } catch {
+        this.notify('厂商列表加载失败，可手动填写制造商', 'warning')
+      }
+    },
     openCreateDialog() {
       this.formDialog = { ...this.emptyFormState(), open: true }
     },
@@ -1287,7 +1297,7 @@ export default {
       }
     },
     scheduleDiscoveryBackoffCheck(attempt) {
-      const delays = [2000, 4000, 8000, 12000, 15000]
+      const delays = [2000, 4000, 8000, 12000, 15000, 15000, 15000]
       if (!this.discoverDialog.open || !this.discoverDialog.pendingRequestIds.length) {
         this.discoverDialog.scanning = false
         return
@@ -1303,7 +1313,7 @@ export default {
     },
     async pollPendingDiscoveryNow() {
       this.cancelDiscoveryPoll()
-      await this.pollPendingDiscovery(0, false)
+      await this.pollPendingDiscovery(0)
     },
     async pollPendingDiscovery(attempt, reschedule = true) {
       const pending = [...this.discoverDialog.pendingRequestIds]
@@ -1339,10 +1349,10 @@ export default {
       }
     },
     applyAsyncDiscoveryResult(result) {
-      if (!result || !result.request_id) return
+      if (!result || !result.request_id || !this.discoverDialog.pendingRequestIds.includes(String(result.request_id))) return
       const reqId = String(result.request_id)
       this.discoverDialog.pendingRequestIds = this.discoverDialog.pendingRequestIds.filter((id) => id !== reqId)
-      if (result.status === 'completed' && Array.isArray(result.items)) {
+      if (Array.isArray(result.items)) {
         const merged = [...this.discoverDialog.results]
         for (const item of result.items) {
           const dup = merged.some(
@@ -1354,6 +1364,9 @@ export default {
           if (!dup) merged.push(item)
         }
         this.discoverDialog.results = merged
+      }
+      if (result.errors?.length) {
+        this.discoverDialog.errors.push(...result.errors)
       } else if (result.status === 'failed' && (result.error_message || result.error_code)) {
         this.discoverDialog.errors = [
           ...this.discoverDialog.errors,
@@ -1421,9 +1434,9 @@ export default {
       this.formDialog.matching = true
       try {
         const resp = await this.requireClient().post(`${this.apiBase}/vendors/match`, {
-          device_mfr: this.formDialog.mfr,
-          device_model: this.formDialog.model,
-          bus_type: this.formDialog.accessMode === 'network' ? 'snmp' : 'usb',
+          device_mfr: this.formDialog.mfr || this.formDialog.name || '',
+          device_model: this.formDialog.model || this.formDialog.name || '',
+          bus_type: this.formDialog.accessMode === 'network' ? 'snmp' : (this.formDialog.port || '').startsWith('/dev/tty') ? 'serial' : 'usb',
         })
         const payload = this.payloadOf(resp) || {}
         if (payload.matched && payload.result) {
@@ -1431,13 +1444,18 @@ export default {
           const tpl = payload.result.recommendedTemplate
           if (tpl?.driver) {
             this.formDialog.driver = tpl.driver
+            if (tpl.default_port && (!this.formDialog.port || this.formDialog.port === 'auto')) {
+              this.formDialog.port = tpl.default_port
+            }
           }
-          this.notify(`已匹配厂商: ${payload.result.displayName}`)
+          this.formDialog.matchLabel = `已匹配厂商：${payload.result.displayName}`
+          if (!this.formDialog.mfr) this.formDialog.mfr = payload.result.displayName
         } else {
-          this.notify('未匹配到特定厂商规则，可继续手动配置', 'warning')
+          this.formDialog.vendorId = ''
+          this.formDialog.matchLabel = '未匹配到厂商，请核对制造商和型号，或手动选择驱动'
         }
       } catch (err) {
-        this.notify(err?.message || '厂商匹配失败', 'error')
+        this.formDialog.matchLabel = err?.message || '厂商匹配失败'
       } finally {
         this.formDialog.matching = false
       }

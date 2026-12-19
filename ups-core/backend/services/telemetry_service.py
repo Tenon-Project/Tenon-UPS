@@ -283,12 +283,16 @@ def query_ups_trends(
 
 def open_status_stream_ticket(ctx: PluginContext, user_id: int) -> dict[str, object]:
     """为当前登录用户签发 UPS SSE 状态实时流订阅票据。"""
-    ctx.stream.open(
-        LIVE_STREAM_ID,
-        owner_user_id=int(user_id),
-        transport="sse",
-        shared=True,
-    )
+    try:
+        ctx.stream.open(
+            LIVE_STREAM_ID,
+            owner_user_id=int(user_id),
+            transport="sse",
+            shared=True,
+        )
+    except ValueError as exc:
+        if "流已存在" not in str(exc):
+            raise
     ticket = ctx.stream.ticket(LIVE_STREAM_ID, requester_user_id=int(user_id))
     return dict(ticket)
 

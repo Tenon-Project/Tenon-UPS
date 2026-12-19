@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 import sys
@@ -28,8 +30,13 @@ def load_ups_core_module(subpath: str):
     return load_plugin_module("ups-core", subpath)
 
 
+@lru_cache(maxsize=1)
+def _parse_manifest(source: str) -> dict:
+    return yaml.safe_load(source)
+
+
 def _load_manifest() -> dict:
-    return yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
+    return deepcopy(_parse_manifest((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8")))
 
 
 def build_fake_ups_host(*, user_id: int = 1, permissions: list[str] | None = None) -> FakeHost:

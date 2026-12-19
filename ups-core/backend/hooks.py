@@ -179,6 +179,8 @@ def on_any_plugin_loaded(_ctx, payload: object) -> None:
     payload = payload.data if isinstance(payload, PluginEvent) else payload
     if isinstance(payload, Mapping):
         pid = str(payload.get("plugin_id") or "")
+        if pid.startswith("ups-vendor-"):
+            clear_vendor_profiles()
         if pid.startswith("ups-"):
             Log.debug(f"[ups-core] 检测到关联插件加载: {pid}")
 
