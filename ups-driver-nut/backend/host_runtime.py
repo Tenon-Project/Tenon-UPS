@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import json
+import re
 import hashlib
 from pathlib import PurePosixPath
 import secrets
 import shlex
+import time
 from typing import Any, Iterable, Mapping
 
 from src.plugin_sdk.host_process import (
@@ -342,6 +344,33 @@ class HostNutRuntimeManager:
     ) -> dict[str, Any]:
         return self.host_process.logs(process_name, stream=stream, tail_lines=tail_lines)
 
+    def _probe_serial(self, version, arch, port, driver, manufacturer, timeout):
+        state = str(self._ctx.storage.ensure_managed_dir("nut_probe"))
+        request = HostManagedProcessExecRequest(
+            runtime_name=DEFAULT_RUNTIME_NAME, runtime_version=version, runtime_arch=arch,
+            executable=f"libexec/{driver}",
+            args=("-s", "probe-" + port.rsplit("/", 1)[-1], "-x", "port=" + port, "-d", "1"),
+            env=(("NUT_STATEPATH", state), ("NUT_ALTPIDPATH", state)),
+            env_whitelist=NUT_ENV_WHITELIST, timeout_seconds=timeout,
+        )
+        result = self.host_process.exec_once(request)
+        if result.get("timed_out"):
+            raise TimeoutError("串口探测超时")
+        if result.get("exit_code") != 0:
+            return None
+        fields = {}
+        for line in str(result.get("stdout") or "").splitlines():
+            key, sep, value = line.partition(": ")
+            if sep and key in {"device.mfr", "ups.mfr", "device.model", "ups.model", "ups.status", "input.voltage", "battery.charge"}:
+                fields[key] = value.strip()[:100]
+        if not any(fields.get(key) for key in ("ups.status", "input.voltage", "battery.charge", "device.model", "ups.model")):
+            return None
+        return DiscoveredUpsDevice(
+            port=port, driver=driver, bus_type="serial",
+            mfr=fields.get("device.mfr") or fields.get("ups.mfr") or manufacturer,
+            model=fields.get("device.model") or fields.get("ups.model", ""),
+        )
+
     def run_host_scanner(
         self,
         *,
@@ -354,13 +383,47 @@ class HostNutRuntimeManager:
         runtime_version: str = "",
         runtime_arch: str = "",
     ) -> tuple[DiscoveredUpsDevice, ...]:
-        """通过 `host_process.exec_once` 在宿主机运行 `nut-scanner -P` 并解析候选设备。"""
+        """通过 `host_process.exec_once` 在宿主机运行 `nut-scanner -N` 并解析候选设备。"""
         ver, arch, _ = self.resolve_runtime(version=runtime_version, arch=runtime_arch)
-        args: list[str] = ["-P"]
+        deadline = time.monotonic() + float(timeout_seconds)
+        serial_devices = []
+        args: list[str] = ["-N"]
         if scan_usb:
             args.append("-U")
-        if scan_serial:
-            args.append("-O")
+        if scan_serial and self._ctx.storage.exists("serial-ports.json"):
+            ports = json.loads(self._ctx.storage.read("serial-ports.json"))
+            if not isinstance(ports, (list, dict)) or len(ports) > 16 or any(
+                not isinstance(port, str) or not re.fullmatch(r"/dev/tty(?:USB|ACM|S)[0-9]{1,3}", port)
+                for port in ports
+            ):
+                raise ValueError("串口配置无效")
+            occupied = set()
+            if self._ctx.storage.exists("nut_conf/ups.conf"):
+                config = self._ctx.storage.read("nut_conf/ups.conf")
+                occupied.update(re.findall(r'''(?m)^\s*port\s*=\s*["']?(/dev/tty\w+)\b''', config))
+            if isinstance(ports, dict):
+                for spec in ports.values():
+                    if (not isinstance(spec, dict) or set(spec) - {"driver", "manufacturer"}
+                            or spec.get("driver") not in ("huawei-ups2000", "blazer_ser")
+                            or not isinstance(spec.get("manufacturer", ""), str)
+                            or len(spec.get("manufacturer", "")) > 100):
+                        raise ValueError("串口探测配置无效")
+                for port, spec in ports.items():
+                    if port in occupied:
+                        continue
+                    remaining = deadline - time.monotonic()
+                    if remaining < 0.1:
+                        raise TimeoutError("设备扫描超时")
+                    device = self._probe_serial(ver, arch, port, spec["driver"],
+                                                spec.get("manufacturer", ""), min(remaining, 15.0))
+                    if device:
+                        serial_devices.append(device)
+            else:
+                available = [p for p in dict.fromkeys(ports) if p not in occupied]
+                if available:
+                    args.extend(["-E", ",".join(available)])
+        if len(args) == 1 and not scan_snmp:
+            return tuple(serial_devices)
         if scan_snmp:
             args.append("-S")
             if subnet:
@@ -371,9 +434,13 @@ class HostNutRuntimeManager:
             runtime_arch=arch,
             executable="bin/nut-scanner",
             args=tuple(args),
-            timeout_seconds=min(float(timeout_seconds), 45.0),
+            timeout_seconds=max(0.1, min(deadline - time.monotonic(), 30.0)),
         )
         result = self.host_process.exec_once(req)
-        stdout = str(result.get("stdout") or "") if isinstance(result, Mapping) else ""
+        if result.get("timed_out"):
+            raise TimeoutError("设备扫描超时，请增加扫描时间")
+        if result.get("exit_code") != 0:
+            raise RuntimeError("设备扫描失败，请检查运行包及设备访问权限")
+        stdout = str(result.get("stdout") or "")
         devices = parse_nut_scanner_output(stdout, access_mode=access_mode)
-        return tuple(devices)
+        return tuple(serial_devices + devices)

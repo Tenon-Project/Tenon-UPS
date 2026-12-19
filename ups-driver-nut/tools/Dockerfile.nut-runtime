@@ -41,6 +41,7 @@ RUN set -eu; \
     echo "${NUT_SHA256}  /tmp/nut-${NUT_VERSION}.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/nut-${NUT_VERSION}.tar.gz -C /tmp; \
     cd "/tmp/nut-${NUT_VERSION}"; \
+    sed -i '/if (invalid) {/a\            if (reg_id == 1027 && val == 0x7fff) { dstate_delinfo(ups2000_var[i].name); continue; }' drivers/huawei-ups2000.c; \
     ./configure \
       --prefix=/opt/nut \
       --sysconfdir=/opt/nut/etc \
@@ -62,8 +63,17 @@ RUN set -eu; \
       --without-powerman \
       --without-ipmi \
       --without-freeipmi; \
-    make -j"$(nproc)"; \
+    make -j2; \
     make install
+
+COPY blazer_reply.h /tmp/nut-${NUT_VERSION}/drivers/blazer_reply.h
+RUN set -eu; \
+    cd "/tmp/nut-${NUT_VERSION}/drivers"; \
+    grep -Fq 'ret = ser_get_buf(upsfd, buf, buflen, SER_WAIT_SEC, 0);' blazer_ser.c; \
+    sed -i '/^#define SER_WAIT_SEC/a#include "blazer_reply.h"' blazer_ser.c; \
+    sed -i 's/ret = ser_get_buf(upsfd, buf, buflen, SER_WAIT_SEC, 0);/ret = read_blazer_reply(buf, buflen);/' blazer_ser.c; \
+    make -j2 blazer_ser; \
+    install -m 755 blazer_ser /opt/nut/libexec/blazer_ser
 
 COPY package_runtime.sh /usr/local/bin/package_runtime.sh
 COPY ups_guard.py /tmp/ups_guard.py

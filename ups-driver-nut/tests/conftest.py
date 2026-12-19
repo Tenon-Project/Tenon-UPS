@@ -1,6 +1,7 @@
 """ups-driver-nut 测试夹具与内存端口桩（FakeHost + HostProcess/Ops/Plugins）。"""
 
 from __future__ import annotations
+from src.tests.plugin_modules import REPOSITORY_ROOT
 
 import logging
 import importlib.util
@@ -20,7 +21,7 @@ from src.plugin_sdk.testing.fake_host import FakeHost
 from src.tests.plugin_modules import ensure_plugin_namespace, load_plugin_module
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = PLUGIN_DIR.parents[3]
+REPO_ROOT = REPOSITORY_ROOT
 NODE_ROOT = REPO_ROOT / "node"
 
 ensure_plugin_namespace("ups-driver-nut", exec_package_init=False)

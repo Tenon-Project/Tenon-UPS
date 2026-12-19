@@ -793,3 +793,50 @@ def test_missing_guard_does_not_report_protection_started(tmp_path: Path, nut_en
     with pytest.raises(RuntimeError, match="缺少已验证的离线保护程序"):
         manager.sync_host_protection(payload, hmac_key="no-guard-key", upsmon_conf="MINSUPPLIES 1\n")
     assert nut_env.ctx.host_process.processes == {}
+
+
+def test_host_scanner_limits_serial_ports_and_reads_ini(nut_env, monkeypatch):
+    manager = load_nut_module("host_runtime").HostNutRuntimeManager(nut_env.ctx)
+    monkeypatch.setattr(manager, "resolve_runtime", lambda **kw: ("2.8.5", "x86_64", {}))
+    monkeypatch.setattr(nut_env.ctx.storage, "exists", lambda name: True, raising=False)
+    monkeypatch.setattr(nut_env.ctx.storage, "read", lambda name: '["/dev/ttyUSB1"]')
+    calls = []
+
+    def scan(req):
+        calls.append(req.args)
+        return {"exit_code": 0, "stdout": '[nutdev-serial1]\ndriver = "blazer_ser"\nport = "/dev/ttyUSB1"'}
+
+    monkeypatch.setattr(nut_env.ctx.host_process, "exec_once", scan, raising=False)
+    rows = manager.run_host_scanner(access_mode="host", scan_serial=True, scan_usb=True)
+    assert calls == [("-N", "-U", "-E", "/dev/ttyUSB1")]
+    assert rows[0].port == "/dev/ttyUSB1"
+    monkeypatch.setattr(nut_env.ctx.storage, "read", lambda name: '["/dev/ttyUSB0,/dev/sda"]')
+    with pytest.raises(ValueError):
+        manager.run_host_scanner(access_mode="host", scan_serial=True)
+    assert len(calls) == 1
+
+
+def test_serial_probe_requires_real_response(nut_env, monkeypatch):
+    manager = load_nut_module("host_runtime").HostNutRuntimeManager(nut_env.ctx)
+    monkeypatch.setattr(manager, "resolve_runtime", lambda **kw: ("2.8.5", "x86_64", {}))
+    monkeypatch.setattr(nut_env.ctx.storage, "exists", lambda name: True, raising=False)
+    monkeypatch.setattr(nut_env.ctx.storage, "read", lambda name:
+                        '{"/dev/ttyUSB1":{"driver":"blazer_ser","manufacturer":"Santak"}}')
+    def scan(req):
+        assert req.executable == "libexec/blazer_ser"
+        assert req.args[-2:] == ("-d", "1")
+        return {"exit_code": 0, "stdout": "ups.status: OL"}
+
+    monkeypatch.setattr(nut_env.ctx.host_process, "exec_once", scan)
+    assert manager.run_host_scanner(access_mode="host", scan_usb=False)[0].mfr == "Santak"
+    monkeypatch.setattr(nut_env.ctx.host_process, "exec_once", lambda req: {"exit_code": 1})
+    assert manager.run_host_scanner(access_mode="host", scan_usb=False) == ()
+
+    def read(name):
+        if name == "nut_conf/ups.conf":
+            return '[ups_test]\n  port = /dev/ttyUSB1\n'
+        return '{"/dev/ttyUSB1":{"driver":"blazer_ser"}}'
+
+    monkeypatch.setattr(nut_env.ctx.storage, "read", read)
+    monkeypatch.setattr(nut_env.ctx.host_process, "exec_once", lambda req: pytest.fail("occupied port"))
+    assert manager.run_host_scanner(access_mode="host", scan_usb=False) == ()

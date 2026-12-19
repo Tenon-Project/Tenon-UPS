@@ -21,6 +21,20 @@ routes_mod = load_nut_module("routes")
 init_mod = load_nut_module("__init__")
 
 
+def test_stale_host_data_reports_offline(nut_env, monkeypatch):
+    def list_vars(name):
+        raise load_nut_module("nut_client").NutDataStaleError("DATA-STALE")
+
+    monkeypatch.setattr(driver_mod, "build_host_nut_client", lambda *a, **kw: SimpleNamespace(list_vars=list_vars))
+    target = contracts.DriverTarget(
+        ups_id=str(uuid.uuid4()), access_mode="host", driver="usbhid-ups", port="auto",
+        poll_interval_seconds=10,
+    )
+    snapshot = driver_mod.NutDriverService(nut_env.ctx)._collect_host_snapshot(target, ups_name="test")
+    assert snapshot.data_stale and not snapshot.comm_ok
+    assert snapshot.error_code == "DATA-STALE"
+
+
 def test_nut_poll_state_recovers_from_target_config_after_cache_loss(nut_env):
     """recovery=rebuild_from_target_config：缓存丢失后按目标配置重建轮询状态。"""
     service = driver_mod.NutDriverService(nut_env.ctx)

@@ -81,6 +81,7 @@ else
 fi
 
 cp -f "${SCRIPT_DIR}/Dockerfile.nut-runtime" "${BUILD_CTX}/Dockerfile.nut-runtime"
+cp -f "${SCRIPT_DIR}/blazer_reply.h" "${BUILD_CTX}/blazer_reply.h"
 cp -f "${SCRIPT_DIR}/package_runtime.sh" "${BUILD_CTX}/package_runtime.sh"
 cp -f "${PLUGIN_DIR}/guard/ups_guard.py" "${BUILD_CTX}/ups_guard.py"
 chmod +x "${BUILD_CTX}/package_runtime.sh"

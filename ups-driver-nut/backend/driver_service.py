@@ -109,14 +109,21 @@ class NutDriverService:
         scan_serial = req.access_mode != "network"
 
         if req.access_mode in {"host", "network"}:
-            devices = self._host_runtime.run_host_scanner(
-                access_mode=req.access_mode,
-                scan_usb=scan_usb,
-                scan_serial=scan_serial,
-                scan_snmp=scan_snmp,
-                subnet=subnet,
-                timeout_seconds=float(req.timeout_seconds),
-            )
+            try:
+                devices = self._host_runtime.run_host_scanner(
+                    access_mode=req.access_mode,
+                    scan_usb=scan_usb,
+                    scan_serial=scan_serial,
+                    scan_snmp=scan_snmp,
+                    subnet=subnet,
+                    timeout_seconds=float(req.timeout_seconds),
+                )
+            except TimeoutError:
+                return DriverDiscoverResult(ok=False, driver_kind="nut", error_code="SCAN_TIMEOUT",
+                                            error_message="设备扫描超时，请增加扫描时间")
+            except (ValueError, RuntimeError, OSError):
+                return DriverDiscoverResult(ok=False, driver_kind="nut", error_code="SCAN_FAILED",
+                                            error_message="请检查 NUT 运行包、串口配置和设备访问权限")
             devices = self._enrich_devices_with_vendor_match(
                 devices,
                 access_mode=req.access_mode,
@@ -964,8 +971,8 @@ class NutDriverService:
             nut_vars = client.list_vars(ups_name)
             var_map = {item.name: item.value for item in nut_vars}
             return self._vars_to_snapshot(target.ups_id, var_map)
-        except (NutClientError, NutProtocolError, Exception) as exc:
-            err_code = exc.code.value if isinstance(exc, NutProtocolError) else type(exc).__name__
+        except Exception as exc:
+            err_code = exc.error_code if isinstance(exc, NutProtocolError) else type(exc).__name__
             return UpsTelemetrySnapshot(
                 ups_id=target.ups_id,
                 driver_kind="nut",
