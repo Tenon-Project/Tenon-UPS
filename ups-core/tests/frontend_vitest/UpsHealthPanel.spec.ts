@@ -59,4 +59,35 @@ describe('UPS health controls', () => {
     expect(http.post).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('formats battery install dates and test run timestamps', async () => {
+    const rawStartedAt = '2026-12-02T09:30:00Z'
+    const http = {
+      get: vi.fn(async (url: string) => ({
+        data: url.endsWith('/health')
+          ? { score: 95, grade: 'A', reasons: [] }
+          : url.endsWith('/test-schedule')
+            ? { enabled: false, version: 0, test_type: 'quick', interval_days: 30, preferred_hour: 3, min_battery_charge: 90, max_ups_load: 80 }
+            : url.endsWith('/batteries')
+              ? { items: [{ id: 'b-1', battery_model: 'RBC', installed_at: '2026-01-01' }] }
+              : url.endsWith('/tests')
+                ? { items: [{ id: 't-1', started_at: rawStartedAt, test_type: 'quick', state: 'completed' }] }
+                : { items: [] },
+      })),
+      post: vi.fn(async () => ({ data: {} })),
+      put: vi.fn(async () => ({ data: {} })),
+      delete: vi.fn(async () => ({ data: {} })),
+    }
+    const wrapper = mount(UpsHealthPanel, {
+      props: { apiBase: '/plugin', upsId: 'ups-one', canOperate: true, canControl: true },
+      global: { plugins: [createVuetify({ components, directives }), createI18n({ legacy: true, locale: 'zh-CN', messages: { 'zh-CN': chinese } })], provide: { httpClient: http } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text().includes('电池档案'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('2026-01-01')
+    expect(wrapper.text()).not.toContain(rawStartedAt)
+    wrapper.unmount()
+  })
 })

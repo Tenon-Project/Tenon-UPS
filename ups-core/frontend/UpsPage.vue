@@ -420,7 +420,7 @@
                 <span>{{ evt.title }}</span>
               </v-list-item-title>
               <v-list-item-subtitle class="text-caption">
-                {{ evt.message }} · {{ evt.occurredAt || '' }}
+                {{ evt.message }} · {{ formatDateTime(evt.occurredAt, '') }}
               </v-list-item-subtitle>
               <template #append>
                 <v-btn
@@ -852,6 +852,7 @@
 
 <script>
 import { PluginChart, buildLineOption } from '@tenon/plugin-ui'
+import { formatBrowserDateTime } from './datetime.ts'
 import UpsPolicyView from './UpsPolicyView.vue'
 import UpsTopologyView from './UpsTopologyView.vue'
 import UpsHealthPanel from './UpsHealthPanel.vue'
@@ -1009,7 +1010,7 @@ export default {
         },
         {
           label: this.tr('plugin.ups-core.drawer.lastSeen', '最后采样'),
-          value: d.lastSeenAt ? String(d.lastSeenAt).slice(0, 19).replace('T', ' ') : '--',
+          value: this.formatDateTime(d.lastSeenAt, '--'),
         },
       ]
     },
@@ -1045,6 +1046,9 @@ export default {
     this.cancelDiscoveryPoll()
   },
   methods: {
+    formatDateTime(value, fallback = '--') {
+      return formatBrowserDateTime(value, fallback)
+    },
     tr(key, fallback) {
       if (typeof this.$te === 'function' && this.$te(key)) {
         return this.$t(key)

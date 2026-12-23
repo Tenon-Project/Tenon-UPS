@@ -142,7 +142,7 @@
                 </v-chip>
               </td>
               <td class="text-caption text-medium-emphasis">
-                {{ run.started_at ? String(run.started_at).slice(0, 19).replace('T', ' ') : '-' }}
+                {{ formatDateTime(run.started_at, '-') }}
               </td>
               <td class="text-right">
                 <v-btn
@@ -399,6 +399,8 @@
 </template>
 
 <script>
+import { formatBrowserDateTime } from './datetime.ts'
+
 const THRESHOLD_TRIGGERS = new Set(['low_battery', 'runtime_below', 'overload'])
 const CANCELLABLE_STATES = new Set(['pending', 'running', 'queued', 'waiting', 'scheduled', 'executing'])
 let nextRuleKeySeq = 1
@@ -460,6 +462,9 @@ export default {
     this.loadAll()
   },
   methods: {
+    formatDateTime(value, fallback = '-') {
+      return formatBrowserDateTime(value, fallback)
+    },
     tr(key, fallback) {
       if (typeof this.$te === 'function' && this.$te(key)) {
         return this.$t(key)

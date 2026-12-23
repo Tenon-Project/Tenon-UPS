@@ -758,6 +758,7 @@ describe('ups-core frontend components', () => {
       state: 'running',
       started_at: '2026-12-02T09:30:00Z',
     }
+    const rawStartedAt = sampleRun.started_at
 
     const post = vi.fn(async () => ({ data: { id: 'pol-2' } }))
     const patch = vi.fn(async () => ({ data: { ...samplePolicy, enabled: false, version: 3 } }))
@@ -822,6 +823,7 @@ describe('ups-core frontend components', () => {
     expect(wrapper.text()).toContain('市电中断分级保护')
     expect(wrapper.text()).toContain('电池供电 → 发送告警 (0s / P10)')
     expect(wrapper.text()).toContain('低电量 (20) → 关闭受管节点 (30s / P50)')
+    expect(wrapper.text()).not.toContain(rawStartedAt)
 
     // 开关切换策略启用状态
     await wrapper.find('.ups-policy-toggle').setValue(false)

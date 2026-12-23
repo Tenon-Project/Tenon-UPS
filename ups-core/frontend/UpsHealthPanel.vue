@@ -18,7 +18,7 @@
         <v-expansion-panel-text>
           <ul v-if="batteries.length" class="pl-4 mb-3">
             <li v-for="item in batteries" :key="item.id" class="mb-2">
-              {{ item.battery_model || '—' }} · {{ item.installed_at || '—' }}
+              {{ item.battery_model || '—' }} · {{ formatDateTime(item.installed_at, '—') }}
               <template v-if="canOperate">
                 <v-btn type="button" variant="text" :disabled="busy" :aria-label="`${t('edit', '编辑')} ${item.battery_model}`" @click="battery = { ...item }">{{ t('edit', '编辑') }}</v-btn>
                 <v-btn type="button" variant="text" color="error" :disabled="busy" :aria-label="`${t('remove', '删除')} ${item.battery_model}`" @click="remove('batteries', item)">{{ t('remove', '删除') }}</v-btn>
@@ -64,7 +64,7 @@
             <v-btn type="submit" color="warning" class="ml-2" :loading="busy" :disabled="busy || !precheck?.allowed">{{ t('startTest', '开始测试') }}</v-btn>
           </v-form>
           <ul v-if="runs.length" class="pl-4 mt-4">
-            <li v-for="run in runs" :key="run.id">{{ run.started_at }} · {{ run.test_type }} · {{ run.state }}<span v-if="run.result_summary"> · {{ run.result_summary }}</span></li>
+            <li v-for="run in runs" :key="run.id">{{ formatDateTime(run.started_at, '—') }} · {{ run.test_type }} · {{ run.state }}<span v-if="run.result_summary"> · {{ run.result_summary }}</span></li>
           </ul>
           <p v-else class="mt-3">{{ t('noTests', '暂无测试记录') }}</p>
           <v-form v-if="canControl && schedule" :aria-label="t('schedule', '定时自检')" class="mt-4" validate-on="submit" @submit.prevent="saveSchedule">
@@ -84,6 +84,8 @@
 </template>
 
 <script>
+import { formatBrowserDateTime } from './datetime.ts'
+
 export default {
   name: 'UpsHealthPanel',
   inject: { httpClient: { default: null } },
@@ -98,6 +100,7 @@ export default {
   mounted() { this.load() },
   beforeUnmount() { this.controller?.abort() },
   methods: {
+    formatDateTime(value, fallback = '—') { return formatBrowserDateTime(value, fallback) },
     t(key, fallback) { const full = `plugin.ups-core.health.${key}`; return this.$te?.(full) ? this.$t(full) : fallback },
     payload(response) { return response?.data ?? response },
     range(value, min, max) { return (value !== '' && Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max) || this.t('invalid', '请检查输入值') },
