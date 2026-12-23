@@ -437,6 +437,8 @@ settings:
     description: 内部单调递增的策略快照版本号
     type: int
     default: 0
+    ui:
+      component: hidden
 
 security_matrix:
   - id: ups_core.recovery_and_control_execution

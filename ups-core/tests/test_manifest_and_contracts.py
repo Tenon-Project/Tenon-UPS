@@ -56,6 +56,8 @@ EXPECTED_MODELS = {
 def test_manifest_declares_group_permissions_and_all_models() -> None:
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-core"
+    version = next(item for item in manifest["settings"] if item["key"] == "policy_snapshot_version")
+    assert version["ui"]["component"] == "hidden"
     assert manifest["group"] == "ups"
     assert manifest["api_version"] == 2
     assert manifest["test_placement"] == "plugin_only"
