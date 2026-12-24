@@ -176,7 +176,7 @@
 
         <v-skeleton-loader v-if="loading && !devices.length" type="table-row@4" class="px-4 pb-4" />
 
-        <v-table v-else density="comfortable" hover class="ups-device-table">
+        <v-table v-else density="comfortable" hover class="ups-device-table sm-list-table--page">
           <thead>
             <tr>
               <th>{{ tr('plugin.ups-core.table.status', '状态') }}</th>
