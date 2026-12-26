@@ -537,10 +537,34 @@ class NutClient:
             result.append(NutUpsInfo(name=tokens[1], description=tokens[2]))
         return tuple(result)
 
+    def list_capabilities(self, ups_name: str) -> tuple[tuple[NutVar, ...], tuple[NutRwVar, ...], tuple[NutCmd, ...]]:
+        safe_ups = _validate_arg(ups_name, "ups_name")
+        commands = [("LIST", kind, safe_ups) for kind in ("VAR", "RW", "CMD")]
+        prefix = self._build_prefix_commands(include_auth=True)
+        try:
+            responses = self._exchange_batch(
+                [line for _, line in prefix] + [format_nut_command(*args) for args in commands]
+            )
+        except NutConnectionError as exc:
+            if not isinstance(exc.__cause__, (ValueError, TimeoutError, EOFError)):
+                raise
+            return self.list_vars(safe_ups), self.list_rw(safe_ups), self.list_cmds(safe_ups)
+        for (verb, _), lines in zip(prefix, responses):
+            self._parse_ok_lines(verb, lines)
+        variables, writable, commands_supported = responses[len(prefix):]
+        return (
+            self._parse_vars(self._parse_list_lines(commands[0], variables)),
+            self._parse_rw(self._parse_list_lines(commands[1], writable)),
+            self._parse_cmds(self._parse_list_lines(commands[2], commands_supported)),
+        )
+
     def list_vars(self, ups_name: str) -> tuple[NutVar, ...]:
         """执行 LIST VAR <upsname>，返回所有变量条目。"""
         safe_ups = _validate_arg(ups_name, "ups_name")
-        rows = self._execute_list_command("LIST", "VAR", safe_ups)
+        return self._parse_vars(self._execute_list_command("LIST", "VAR", safe_ups))
+
+    @staticmethod
+    def _parse_vars(rows: list[tuple[str, list[str]]]) -> tuple[NutVar, ...]:
         result: list[NutVar] = []
         for line, tokens in rows:
             if len(tokens) != 4 or tokens[0] != "VAR":
@@ -555,7 +579,10 @@ class NutClient:
     def list_cmds(self, ups_name: str) -> tuple[NutCmd, ...]:
         """执行 LIST CMD <upsname>，返回支持的即时命令列表。"""
         safe_ups = _validate_arg(ups_name, "ups_name")
-        rows = self._execute_list_command("LIST", "CMD", safe_ups)
+        return self._parse_cmds(self._execute_list_command("LIST", "CMD", safe_ups))
+
+    @staticmethod
+    def _parse_cmds(rows: list[tuple[str, list[str]]]) -> tuple[NutCmd, ...]:
         result: list[NutCmd] = []
         for line, tokens in rows:
             if len(tokens) != 3 or tokens[0] != "CMD":
@@ -566,7 +593,10 @@ class NutClient:
     def list_rw(self, ups_name: str) -> tuple[NutRwVar, ...]:
         """执行 LIST RW <upsname>，返回可写变量列表。"""
         safe_ups = _validate_arg(ups_name, "ups_name")
-        rows = self._execute_list_command("LIST", "RW", safe_ups)
+        return self._parse_rw(self._execute_list_command("LIST", "RW", safe_ups))
+
+    @staticmethod
+    def _parse_rw(rows: list[tuple[str, list[str]]]) -> tuple[NutRwVar, ...]:
         result: list[NutRwVar] = []
         for line, tokens in rows:
             if len(tokens) != 4 or tokens[0] != "RW":
@@ -823,6 +853,11 @@ class NutClient:
     ) -> list[tuple[str, list[str]]]:
         cmd_line = format_nut_command(*args)
         lines = self._run_with_prefix(cmd_line, include_auth=include_auth)
+        return self._parse_list_lines(args, lines)
+
+    def _parse_list_lines(
+        self, args: tuple[str, ...], lines: Sequence[str],
+    ) -> list[tuple[str, list[str]]]:
         if not lines:
             raise NutProtocolParseError("LIST 收到空响应")
 

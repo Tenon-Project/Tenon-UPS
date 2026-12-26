@@ -196,6 +196,11 @@ class TestNutClientFakeTransport(unittest.TestCase):
         # 带凭据与 LOGIN 的批处理模式
         auth_cfg = NutConnectionConfig(host="127.0.0.1", port=3493, username="monuser", password="sec ret")
         auth_client = NutClient(transport, config=auth_cfg)
+        expected = (plain_client.list_vars("dummy"), plain_client.list_rw("dummy"), plain_client.list_cmds("dummy"))
+        self.assertEqual(auth_client.list_capabilities("dummy"), expected)
+        self.assertEqual(transport.calls[-1], (
+            "USERNAME monuser", 'PASSWORD "sec ret"', "LIST VAR dummy", "LIST RW dummy", "LIST CMD dummy",
+        ))
         cmd_res = auth_client.instcmd("dummy", "test.battery.start.quick", login=True)
         self.assertTrue(cmd_res.ok)
         self.assertEqual(cmd_res.tracking_id, "track-123")
@@ -244,6 +249,15 @@ class TestNutClientFakeTransport(unittest.TestCase):
         logout_res = auth_client.logout()
         self.assertTrue(logout_res.ok)
         self.assertEqual(transport.calls[-1], ("LOGOUT",))
+
+    def test_batch_rejects_failed_auth_and_mismatched_response(self) -> None:
+        transport = FakeTransport(lambda cmd: ["ERR INVALID-PASSWORD"] if cmd.startswith("PASSWORD") else ["OK"])
+        with self.assertRaises(NutAuthFailedError):
+            NutClient(transport, username="operator", password="invalid").list_capabilities("dummy")
+        invalid = FakeTransport(lambda cmd: ["BEGIN LIST VAR dummy", "END LIST VAR dummy"])
+        with self.assertRaises(NutProtocolParseError):
+            NutClient(invalid).list_capabilities("dummy")
+        self.assertEqual(len(invalid.calls), 1)
 
     def test_server_info_handles_missing_netver(self) -> None:
         transport = FakeTransport(
@@ -328,6 +342,10 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
                             b'VAR dummy ups.status "OL"\n'
                             b'END LIST VAR dummy\n'
                         )
+                    elif cmd == "LIST RW dummy":
+                        conn.sendall(b'BEGIN LIST RW dummy\nRW dummy battery.charge.low "10"\nEND LIST RW dummy\n')
+                    elif cmd == "LIST CMD dummy":
+                        conn.sendall(b"BEGIN LIST CMD dummy\nCMD dummy beeper.mute\nEND LIST CMD dummy\n")
                     elif cmd == "INSTCMD dummy test.battery.start.quick":
                         conn.sendall(b"OK track-999\n")
                     else:
@@ -355,6 +373,16 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
             session2.close()
 
         self.assertIn('PASSWORD "sec ret"', received_commands)
+        session3 = _SocketPairSession(handler)
+        try:
+            with patch("nut_socket_transport.socket.create_connection", return_value=session3.client_sock) as connect:
+                variables, writable, commands = client.list_capabilities("dummy")
+                connect.assert_called_once()
+                self.assertEqual(variables[1].value, "OL")
+                self.assertEqual(writable[0].value, "10")
+                self.assertEqual(commands[0].name, "beeper.mute")
+        finally:
+            session3.close()
 
     def test_socket_transport_line_length_and_timeout(self) -> None:
         def long_handler(conn: socket.socket) -> None:

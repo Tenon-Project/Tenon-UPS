@@ -127,6 +127,22 @@ def test_unaccepted_shutdown_receipt_cannot_complete_from_offline(nut_env, monke
     assert service.protection_status(node_uuid="node-shutdown", request_id="shutdown-negative") != {"confirmed": True, "state": "succeeded"}
 
 
+def test_capability_read_falls_back_to_individual_budgets(nut_env):
+    calls = []
+
+    def responder(req):
+        calls.append(req.commands)
+        if len(req.commands) > 1:
+            raise ValueError("响应总行数超过上限")
+        command = req.commands[0]
+        return {"responses": [[f"BEGIN {command}", f"END {command}"]]}
+
+    nut_env.ctx.host_process.loopback_responder = responder
+    client = nut_transport_mod.build_host_nut_client(nut_env.ctx.host_process)
+    assert client.list_capabilities("rack1") == ((), (), ())
+    assert [len(batch) for batch in calls] == [3, 1, 1, 1]
+
+
 def test_host_loopback_transport_and_nut_client_auth_batch(nut_env) -> None:
     captured_batches: list[list[str]] = []
 
@@ -208,7 +224,10 @@ def test_driver_service_host_and_snmp_end_to_end(nut_env) -> None:
     assert "snmp_comm_never_leak" not in str(rows[0].fields["params_json"])
 
     # 模拟本机 upsd 响应 snapshot / probe_capabilities / instcmd
+    batches = []
+
     def loopback(req):
+        batches.append(tuple(req.commands))
         resps = []
         for cmd in req.commands:
             if cmd == "LIST VAR core_snmp":
@@ -250,7 +269,9 @@ def test_driver_service_host_and_snmp_end_to_end(nut_env) -> None:
     assert snap.raw_status == "OL CHRG"
     assert snap.variables["battery.charge"] == "98"
 
+    batches.clear()
     cap_report = svc.probe_capabilities(target)
+    assert batches == [("LIST VAR core_snmp", "LIST RW core_snmp", "LIST CMD core_snmp")]
     assert "beeper.mute" in cap_report.instcmds
     assert "battery.charge.low" in cap_report.writable_vars
     assert any(api == "ups.driver.report_capabilities" for _tgt, api, _pl in nut_env.ctx.plugins.calls)

@@ -315,9 +315,7 @@ class NutDriverService:
                 probed_at=utc_now_iso(),
             )
         client = build_host_nut_client(self._ctx.host_process, port=DEFAULT_HOST_UPSD_PORT)
-        vars_list = client.list_vars(ups_name)
-        rw_list = client.list_rw(ups_name)
-        cmds_list = client.list_cmds(ups_name)
+        vars_list, rw_list, cmds_list = client.list_capabilities(ups_name)
         writable_vars: dict[str, Mapping[str, object]] = {}
         for rw_item in rw_list:
             writable_vars[rw_item.name] = MappingProxyType(
