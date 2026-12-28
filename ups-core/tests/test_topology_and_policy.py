@@ -24,6 +24,7 @@ contracts = load_plugin_module("ups-core", "contracts/__init__")
 
 @pytest.mark.parametrize("queue_failure", [False, True])
 def test_cancelled_run_lease_cleanup_survives_lost_queue(ups_host, monkeypatch, queue_failure):
+    """校验取消保护运行后的租约清理不依赖队列，队列丢失与临时失败下仍能收敛。"""
     from src.plugin_sdk.data import RecordKey
     from src.plugin_sdk.system.node_maintenance import NodeMaintenanceMode
     host, ctx = ups_host
@@ -31,6 +32,11 @@ def test_cancelled_run_lease_cleanup_survives_lost_queue(ups_host, monkeypatch, 
     action = ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "node_uuid": "node-11111111", "action_kind": "stop_tasks", "state": "running", "result_json": {"maintenance_key": "owned-lease"}}), idempotency_key="cleanup-action")
     if queue_failure:
         def unavailable(*args, **kwargs):
+            """桩函数：模拟任务队列不可用。
+
+            Raises:
+                RuntimeError: 固定抛出队列不可用异常。
+            """
             raise RuntimeError("queue unavailable")
         monkeypatch.setattr(type(ctx.workers), "enqueue", unavailable)
     policy_svc.cancel_protection_run(ctx, actor_user_id=1, run_id=str(run.key.id))
@@ -51,11 +57,21 @@ def test_cancelled_run_lease_cleanup_survives_lost_queue(ups_host, monkeypatch, 
 
 
 def test_cancel_during_lease_creation_keeps_durable_cleanup_marker(ups_host, monkeypatch):
+    """校验租约创建过程中发生取消时，持久化的清理标记仍在并最终释放租约。"""
     from src.plugin_sdk.system.node_maintenance import NodeMaintenanceMode
     host, ctx = ups_host
     run = ctx.data.repository("ProtectionRun").create(CreateRecord({"policy_id": str(uuid4()), "ups_id": str(uuid4()), "state": "scheduled"}), idempotency_key="cleanup-race-run")
     action = ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "node_uuid": "node-11111111", "action_kind": "stop_tasks", "state": "scheduled"}), idempotency_key="cleanup-race-action")
     def enter(_self, request):
+        """桩函数：进入维护窗口前先触发取消，模拟竞态。
+
+        Args:
+            _self: 被调用的节点维护适配器。
+            request: 维护窗口请求。
+
+        Returns:
+            状态为 draining 的维护模式对象。
+        """
         policy_svc.cancel_protection_run(ctx, actor_user_id=1, run_id=str(run.key.id))
         return NodeMaintenanceMode("window", request.node_id, status="draining")
     monkeypatch.setattr(type(ctx.node_maintenance), "background", enter)
@@ -70,6 +86,7 @@ def test_cancel_during_lease_creation_keeps_durable_cleanup_marker(ups_host, mon
 
 
 def test_claimed_drain_without_created_lease_fails_after_persisted_deadline(ups_host, monkeypatch):
+    """校验租约未真正创建的排空动作在持久化截止时间到达后判失败，且不再反复查询。"""
     from src.plugin_sdk.errors import PluginNotFoundError
     host, ctx = ups_host
     start = datetime.now(timezone.utc)
@@ -77,6 +94,15 @@ def test_claimed_drain_without_created_lease_fails_after_persisted_deadline(ups_
     action = ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "node_uuid": "node-11111111", "action_kind": "stop_tasks", "state": "running", "result_json": {"maintenance_key": "uncreated-lease", "claimed_at": start.timestamp()}}), idempotency_key="claim-crash-action")
     calls = []
     def missing(_self, request):
+        """桩函数：记录查询的操作类型并抛出租约不存在异常。
+
+        Args:
+            _self: 被调用的节点维护适配器。
+            request: 维护窗口请求。
+
+        Raises:
+            PluginNotFoundError: 固定抛出，模拟租约未创建成功。
+        """
         calls.append(request.operation)
         raise PluginNotFoundError("lease not created")
     monkeypatch.setattr(type(ctx.node_maintenance), "background", missing)
@@ -90,6 +116,7 @@ def test_claimed_drain_without_created_lease_fails_after_persisted_deadline(ups_
 
 
 def test_snapshot_version_survives_context_restart_and_setting_loss(ups_host):
+    """校验策略快照版本号单调递增，设置被清零后仍不回退。"""
     _host, ctx = ups_host
     ctx.settings.set(policy_svc.POLICY_VERSION_SETTING_KEY, 40)
     assert policy_svc._next_policy_snapshot_version(ctx) == 41
@@ -99,8 +126,14 @@ def test_snapshot_version_survives_context_restart_and_setting_loss(ups_host):
 
 
 def test_signing_key_failure_does_not_issue_temporary_authorization(ups_host, monkeypatch):
+    """校验签名密钥不可用时直接失败，不签发任何临时授权。"""
     _host, ctx = ups_host
     def unavailable(*args, **kwargs):
+        """桩函数：模拟凭据存储不可用。
+
+        Raises:
+            RuntimeError: 固定抛出存储不可用异常。
+        """
         raise RuntimeError("secret storage unavailable")
     monkeypatch.setattr(type(ctx.secrets), "resolve", unavailable)
     with pytest.raises(RuntimeError, match="unavailable"):
@@ -108,6 +141,18 @@ def test_signing_key_failure_does_not_issue_temporary_authorization(ups_host, mo
 
 
 def _create_ups(host, ctx, *, name: str, node_uuid: str = "", access_mode: str = "host") -> str:
+    """按指定接入方式创建一台 UPS 设备。
+
+    Args:
+        host: FakeHost 测试宿主。
+        ctx: 插件请求上下文。
+        name: 设备名称，同时用于派生幂等键。
+        node_uuid: 节点接入时的归属节点标识。
+        access_mode: 接入方式，host / node / network。
+
+    Returns:
+        新建设备的 ID 字符串。
+    """
     conn = {
         "access_mode": access_mode,
         "driver": "dummy-ups",
@@ -140,6 +185,21 @@ def _ingest_status(
     comm_ok: bool = True,
     collected_at: datetime | None = None,
 ) -> dict[str, object]:
+    """上报一次遥测快照并随即触发保护运行巡检。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: 目标设备 ID。
+        raw_status: 原始 ups.status 标志串。
+        battery_charge: 电池电量百分比。
+        battery_runtime: 电池剩余续航秒数。
+        ups_load: UPS 负载百分比。
+        comm_ok: 通信是否正常，为 False 时同时置 data_stale。
+        collected_at: 采集时间，缺省取当前时间。
+
+    Returns:
+        遥测摄取后的实时状态字典。
+    """
     dt = collected_at or datetime.now(timezone.utc)
     variables: dict[str, object] = {
         "ups.status": raw_status,
@@ -191,6 +251,7 @@ def test_offline_snapshot_only_authorizes_explicit_local_actions(ups_host, acces
 
 @pytest.mark.parametrize("cancel_during_dispatch", [False, True])
 def test_action_claim_prevents_reentrant_dispatch_and_preserves_cancellation(ups_host, monkeypatch, cancel_during_dispatch: bool) -> None:
+    """校验动作抢占避免重入派发，且派发期间的取消意图不被覆盖。"""
     host, ctx = ups_host
     run = ctx.data.repository("ProtectionRun").create(CreateRecord({"policy_id": str(uuid4()), "ups_id": str(uuid4()), "state": "scheduled"}), idempotency_key="claim-run")
     action = ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "action_kind": "alert", "state": "scheduled", "payload_json": {"due_at_ts": 0}}), idempotency_key="claim-action")
@@ -198,6 +259,15 @@ def test_action_claim_prevents_reentrant_dispatch_and_preserves_cancellation(ups
     now = datetime.now(timezone.utc)
 
     def dispatch(*args, **kwargs):
+        """桩函数：记录派发并按需在同一次调用中插入取消。
+
+        Args:
+            *args: 位置参数，测试不使用。
+            **kwargs: 关键字参数，需含 action_rec。
+
+        Returns:
+            三元组 `(状态, 错误信息, 结果字典)`，固定表示成功。
+        """
         calls.append(str(kwargs["action_rec"].key.id))
         policy_svc._execute_due_actions_for_run(ctx, run_id=str(run.key.id), now_dt=now)
         if cancel_during_dispatch:
@@ -213,6 +283,7 @@ def test_action_claim_prevents_reentrant_dispatch_and_preserves_cancellation(ups
 
 
 def test_dry_run_policy_never_authorizes_offline_shutdown(ups_host) -> None:
+    """校验演练模式策略不产生任何离线动作授权，关机阈值保持关闭。"""
     host, ctx = ups_host
     uid = _create_ups(host, ctx, name="Offline dry run", access_mode="node", node_uuid="node-11111111")
     routes.route_power_feeds_create(ctx, host.request("POST", "/power-feeds", data={"ups_id": uid, "node_uuid": "node-11111111", "psu_slot": "psu1"}))
@@ -224,6 +295,7 @@ def test_dry_run_policy_never_authorizes_offline_shutdown(ups_host) -> None:
 
 
 def test_drain_and_node_receipt_gate_shutdown_completion(ups_host, monkeypatch) -> None:
+    """校验关机动作被排空状态与节点回执双重门控，回执确认前运行不得完成。"""
     from src.plugin_sdk.system.node_maintenance import NodeMaintenanceMode
     host, ctx = ups_host
     run = ctx.data.repository("ProtectionRun").create(CreateRecord({"policy_id": str(uuid4()), "ups_id": str(uuid4()), "state": "scheduled"}), idempotency_key="drain-run")
@@ -250,6 +322,7 @@ def test_drain_and_node_receipt_gate_shutdown_completion(ups_host, monkeypatch) 
 
 
 def test_cancelled_run_reconciles_inflight_receipt_without_dispatch(ups_host, monkeypatch):
+    """校验已取消运行的在途动作只按回执对账，不再派发新动作。"""
     host, ctx = ups_host
     run = ctx.data.repository("ProtectionRun").create(CreateRecord({"policy_id": str(uuid4()), "ups_id": str(uuid4()), "state": "cancelled"}), idempotency_key="cancelled-receipt-run")
     action = ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "node_uuid": "node-11111111", "action_kind": "shutdown_node", "state": "running", "result_json": {"request_id": "receipt-one", "deadline": 9999999999}}), idempotency_key="cancelled-receipt-action")
@@ -262,6 +335,7 @@ def test_cancelled_run_reconciles_inflight_receipt_without_dispatch(ups_host, mo
 
 @pytest.mark.parametrize("decision,expected_calls,expected_state", [("approved", 1, "completed"), ("rejected", 0, "failed")])
 def test_protection_approval_resumes_only_the_bound_action(ups_host, monkeypatch, decision, expected_calls, expected_state) -> None:
+    """校验审批通过只放行绑定的那个动作，被拒时整个运行判失败。"""
     host, ctx = ups_host
     run = ctx.data.repository("ProtectionRun").create(CreateRecord({"policy_id": str(uuid4()), "ups_id": str(uuid4()), "state": "scheduled"}), idempotency_key="approval-run")
     ctx.data.repository("ActionExecution").create(CreateRecord({"run_id": str(run.key.id), "state": "pending", "action_kind": "alert", "payload_json": {"rule_id": "approved-alert"}}), idempotency_key="approval-action")
@@ -278,6 +352,7 @@ def test_protection_approval_resumes_only_the_bound_action(ups_host, monkeypatch
 
 
 def test_topology_policy_routes_declare_least_privilege_permissions() -> None:
+    """校验拓扑与策略路由的权限声明：读取用 view，写操作统一要求 policy。"""
     declared = {
         (tuple(route_spec["methods"]), route_spec["path"]): route_spec.get("permission")
         for route_spec in plugin_app.plugin._hook_routes
@@ -296,6 +371,7 @@ def test_topology_policy_routes_declare_least_privilege_permissions() -> None:
 
 
 def test_topology_crud_dag_cycle_rejection_and_exact_schema(ups_host) -> None:
+    """校验供电边与节点需求的增删改、幂等、CAS、自依赖与循环依赖拒绝，并核对拓扑返回结构。"""
     host, ctx = ups_host
     ups_a = _create_ups(host, ctx, name="UPS-A")
     ups_b = _create_ups(host, ctx, name="UPS-B")
@@ -475,6 +551,7 @@ def test_topology_crud_dag_cycle_rejection_and_exact_schema(ups_host) -> None:
 
 
 def test_policy_crud_dag_hook_whitelist_and_sync_signature(ups_host, monkeypatch) -> None:
+    """校验策略增删改、规则 DAG 依赖、Hook 白名单拦截、快照签名与阈值前置关系。"""
     host, ctx = ups_host
     ups_id = _create_ups(host, ctx, name="UPS-Policy-01", access_mode="node", node_uuid="node-11111111")
     routes.route_power_feeds_create(
@@ -773,6 +850,19 @@ def test_transaction_rollback_has_zero_external_side_effects_and_offline_report_
     orig_create = ctx.data.repository("PolicyRule").__class__.create
 
     def boom_on_policy_rule(self, record, **kwargs):
+        """桩函数：在事务内写入规则时强制抛错以触发回滚。
+
+        Args:
+            self: 仓储实例。
+            record: 待创建记录。
+            **kwargs: 附加参数。
+
+        Returns:
+            非目标模型时委托原始 create。
+
+        Raises:
+            RuntimeError: 命中目标模型时抛出，模拟事务内数据库错误。
+        """
         if getattr(self, "_model_name", None) == "PolicyRule" or "action_kind" in record.fields:
             raise RuntimeError("simulated db error inside tx")
         return orig_create(self, record, **kwargs)

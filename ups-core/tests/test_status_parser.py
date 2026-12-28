@@ -103,7 +103,7 @@ def test_connection_validity_rules() -> None:
         )
         == "stale"
     )
-    # comm_ok=False -> lost
+    # comm_ok=False（通信失败）-> lost
     assert (
         evaluate_connection_validity(
             current_state="connected",

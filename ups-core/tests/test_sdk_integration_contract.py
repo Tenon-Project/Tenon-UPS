@@ -20,8 +20,21 @@ def test_public_api_and_hook_receive_the_host_injected_context(ups_host):
     hooks = load_plugin_module("ups-core", "hooks")
     driver = load_plugin_module("ups-driver-nut", "hooks")
     class Adapter:
+        """仅注入 SDK 上下文的最小适配器，用于走真实 SDK 调用链。"""
+
         _sdk_context = ctx
+
         def _invoke(self, handler, *args, **kwargs):
+            """复用宿主 SDK 适配器的调用逻辑执行外部处理器。
+
+            Args:
+                handler: 待调用的外部处理器。
+                *args: 位置参数。
+                **kwargs: 关键字参数。
+
+            Returns:
+                处理器的执行结果。
+            """
             return SdkPluginAdapter._invoke(self, handler, *args, **kwargs)
     adapter = Adapter()
     describe = SdkPluginAdapter.bind_external_handler(adapter, driver.hook_nut_capabilities)

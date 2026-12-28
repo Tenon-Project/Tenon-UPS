@@ -518,6 +518,16 @@ def evaluate_ups_health(
     reasons: list[dict[str, object]] = []
 
     def add_reason(code: str, message: str, penalty: int) -> None:
+        """在扣分大于 0 时追加一条健康度扣分依据。
+
+        Args:
+            code: 扣分项标识码。
+            message: 面向用户的中文说明。
+            penalty: 扣分值，非正数时忽略。
+
+        Returns:
+            无返回值；命中条件时写入 reasons 列表。
+        """
         if penalty > 0:
             reasons.append({"code": code, "message": message, "penalty": int(penalty)})
 

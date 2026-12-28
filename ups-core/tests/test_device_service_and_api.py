@@ -15,12 +15,20 @@ contracts = load_plugin_module("ups-core", "contracts/__init__")
 
 
 class _StubNutDriver:
+    """NUT 驱动桩，按接入方式返回差异化的发现结果并记录全部调用。"""
+
     def __init__(self) -> None:
+        """初始化配置应用、命令与发现请求的记录列表。"""
         self.applied: list[tuple[str, bool]] = []
         self.commands: list[tuple[str, str]] = []
         self.discover_requests: list[object] = []
 
     def capabilities(self):
+        """返回驱动支持的能力集合。
+
+        Returns:
+            含发现、应用配置、快照与 instcmd 能力的 nut 驱动能力对象。
+        """
         return contracts.DriverCapability(
             kind="nut",
             display_name="NUT",
@@ -29,6 +37,14 @@ class _StubNutDriver:
         )
 
     def discover(self, request):
+        """按接入方式返回发现结果：node 派发中、network SNMP 扫描、host USB 枚举。
+
+        Args:
+            request: 发现请求，含 access_mode 与扫描目标。
+
+        Returns:
+            对应接入方式的发现结果；node 模式返回 DISPATCHED 与子请求号。
+        """
         self.discover_requests.append(request)
         if request.access_mode == "node":
             return contracts.DriverDiscoverResult(
@@ -72,10 +88,27 @@ class _StubNutDriver:
         )
 
     def apply_config(self, target, *, remove: bool = False):
+        """记录配置应用调用。
+
+        Args:
+            target: 驱动目标。
+            remove: 是否移除配置。
+
+        Returns:
+            应用成功的结果对象。
+        """
         self.applied.append((target.ups_id, remove))
         return contracts.DriverApplyConfigResult(ok=True, ups_id=target.ups_id, driver_kind="nut")
 
     def snapshot(self, target):
+        """采集一次遥测快照。
+
+        Args:
+            target: 驱动目标。
+
+        Returns:
+            状态为 OL CHRG 的固定快照。
+        """
         return contracts.UpsTelemetrySnapshot(
             ups_id=target.ups_id,
             driver_kind="nut",
@@ -85,6 +118,14 @@ class _StubNutDriver:
         )
 
     def probe_capabilities(self, target):
+        """探测目标设备的能力、可写变量与 quirk。
+
+        Args:
+            target: 驱动目标。
+
+        Returns:
+            含变量、instcmd、可写变量与 quirk 的能力报告。
+        """
         return contracts.DriverCapabilityReport(
             ups_id=target.ups_id,
             driver_kind="nut",
@@ -96,6 +137,15 @@ class _StubNutDriver:
         )
 
     def instcmd(self, target, request):
+        """记录并执行一次 instcmd 命令。
+
+        Args:
+            target: 驱动目标。
+            request: 命令请求。
+
+        Returns:
+            执行成功的结果对象。
+        """
         self.commands.append((target.ups_id, request.command))
         return contracts.DriverInstcmdResult(
             ok=True,
@@ -106,6 +156,7 @@ class _StubNutDriver:
 
 
 def test_full_ups_crud_capabilities_commands_and_events(ups_host) -> None:
+    """校验 UPS 全生命周期业务流：创建、能力刷新、命令、告警事件、超时巡检与删除。"""
     host, ctx = ups_host
     driver = _StubNutDriver()
     driver_svc.register_driver_port("nut", driver)
@@ -263,6 +314,7 @@ def test_full_ups_crud_capabilities_commands_and_events(ups_host) -> None:
 
 
 def test_injected_driver_port_forwards_remove_kwarg(ups_host) -> None:
+    """校验应用配置时 remove 关键字参数被正确透传到驱动 Port。"""
     _host, ctx = ups_host
     driver = _StubNutDriver()
     driver_svc.register_driver_port("nut", driver)
@@ -281,6 +333,7 @@ def test_injected_driver_port_forwards_remove_kwarg(ups_host) -> None:
 
 
 def test_discover_network_sync_and_node_async_report_flow(ups_host) -> None:
+    """校验网络同步扫描、节点异步派发与驱动回流上报的完整发现链路。"""
     host, ctx = ups_host
     hooks = load_plugin_module("ups-core", "hooks")
     driver = _StubNutDriver()
