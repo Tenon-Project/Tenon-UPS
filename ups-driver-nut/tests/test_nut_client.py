@@ -42,6 +42,7 @@ class FakeTransport:
     """纯内存 NutTransport 测试替身，记录收到的每批命令并按映射返回响应。"""
 
     def __init__(self, responder) -> None:
+        """保存按命令返回响应的回调并初始化调用记录。"""
         self._responder = responder
         self.calls: list[tuple[str, ...]] = []
 
@@ -52,6 +53,7 @@ class FakeTransport:
         block_start_prefix: str = "BEGIN ",
         block_end_prefix: str = "END ",
     ) -> tuple[tuple[str, ...], ...]:
+        """记录整批命令并逐条经 responder 生成响应。"""
         batch = tuple(commands)
         self.calls.append(batch)
         return tuple(tuple(self._responder(cmd)) for cmd in batch)
@@ -61,12 +63,14 @@ class _SocketPairSession:
     """使用 socketpair 模拟 TCP 连接（兼容无环回网络权限的沙箱单测）。"""
 
     def __init__(self, handler) -> None:
+        """创建 socketpair 并在后台线程运行服务端 handler。"""
         self.client_sock, self.server_sock = socket.socketpair()
         self._handler = handler
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def _run(self) -> None:
+        """后台执行 handler，忽略连接关闭产生的 OSError。"""
         try:
             with self.server_sock:
                 self._handler(self.server_sock)
@@ -74,6 +78,7 @@ class _SocketPairSession:
             pass
 
     def close(self) -> None:
+        """关闭双端 socket 并等待后台线程结束。"""
         try:
             self.client_sock.close()
         except OSError:
@@ -86,7 +91,10 @@ class _SocketPairSession:
 
 
 class TestSandboxDecoupling(unittest.TestCase):
+    """验证 nut_client 传输层与 socket/ssl 解耦的测试组。"""
+
     def test_nut_client_has_no_socket_or_ssl_imports(self) -> None:
+        """验证 nut_client.py 源码 AST 中不存在 socket/ssl 导入（沙箱解耦）。"""
         source = (_BACKEND_DIR / "nut_client.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         imported: set[str] = set()
@@ -101,17 +109,24 @@ class TestSandboxDecoupling(unittest.TestCase):
 
 
 class TestNutTokenParser(unittest.TestCase):
+    """NUT 协议响应 token 解析（引号、转义与未闭合引号）测试组。"""
+
     def test_parse_quoted_and_escaped_tokens(self) -> None:
+        """验证双引号包裹与反斜杠转义 token 的解析结果。"""
         tokens = parse_nut_tokens(r'VAR ups1 ups.mfr "Tripp \"Lite\" \\ Co"')
         self.assertEqual(tokens, ["VAR", "ups1", "ups.mfr", 'Tripp "Lite" \\ Co'])
 
     def test_parse_unclosed_quote_raises(self) -> None:
+        """验证引号未闭合的响应行抛出 NutProtocolParseError。"""
         with self.assertRaises(NutProtocolParseError):
             parse_nut_tokens('UPS ups1 "unclosed')
 
 
 class TestNutClientFakeTransport(unittest.TestCase):
+    """基于 FakeTransport 的 NutClient 命令组装、认证、错误映射、上限与注入拒绝测试组。"""
+
     def test_single_and_batched_commands(self) -> None:
+        """验证无凭据透传与带凭据/LOGIN 批处理模式下全部协议命令的组装与解析。"""
         responses: dict[str, list[str]] = {
             "USERNAME monuser": ["OK"],
             'PASSWORD "sec ret"': ["OK"],
@@ -251,6 +266,7 @@ class TestNutClientFakeTransport(unittest.TestCase):
         self.assertEqual(transport.calls[-1], ("LOGOUT",))
 
     def test_batch_rejects_failed_auth_and_mismatched_response(self) -> None:
+        """验证批处理中认证失败即抛出，且响应组数不匹配时拒绝解析。"""
         transport = FakeTransport(lambda cmd: ["ERR INVALID-PASSWORD"] if cmd.startswith("PASSWORD") else ["OK"])
         with self.assertRaises(NutAuthFailedError):
             NutClient(transport, username="operator", password="invalid").list_capabilities("dummy")
@@ -260,6 +276,7 @@ class TestNutClientFakeTransport(unittest.TestCase):
         self.assertEqual(len(invalid.calls), 1)
 
     def test_server_info_handles_missing_netver(self) -> None:
+        """验证服务端不支持 NETVER 时 server_info 返回 None 而非报错。"""
         transport = FakeTransport(
             lambda cmd: ["Network UPS Tools upsd 2.8.5"] if cmd == "VER" else ["ERR UNKNOWN-COMMAND"]
         )
@@ -269,6 +286,7 @@ class TestNutClientFakeTransport(unittest.TestCase):
         self.assertIsNone(info.net_version)
 
     def test_error_code_mapping(self) -> None:
+        """验证各标准 ERR 错误码映射到对应的协议异常类型。"""
         cases = [
             ("ERR UNKNOWN-UPS", NutUnknownUpsError),
             ("ERR VAR-NOT-SUPPORTED", NutVarNotSupportedError),
@@ -285,6 +303,7 @@ class TestNutClientFakeTransport(unittest.TestCase):
                 client.get_var("dummy", "ups.status")
 
     def test_line_and_list_limits_enforced(self) -> None:
+        """验证单行长度与 LIST 行数上限均被强制执行。"""
         long_val = "A" * 200
         transport = FakeTransport(lambda _cmd: [f'VAR dummy ups.model "{long_val}"'])
         client = NutClient(transport, max_line_length=128)
@@ -304,6 +323,7 @@ class TestNutClientFakeTransport(unittest.TestCase):
             small_list_client.list_vars("dummy")
 
     def test_command_injection_rejected(self) -> None:
+        """验证含换行的设备名与变量值在发送前即被拒绝，传输层零调用。"""
         transport = FakeTransport(lambda _cmd: ["OK"])
         client = NutClient(transport)
         with self.assertRaises(ValueError):
@@ -314,7 +334,10 @@ class TestNutClientFakeTransport(unittest.TestCase):
 
 
 class TestSocketNutTransportIntegration(unittest.TestCase):
+    """socketpair 模拟下 NutClient 经 SocketNutTransport 的端到端集成测试组。"""
+
     def test_socket_transport_end_to_end_with_nut_client(self) -> None:
+        """验证 socketpair 模拟下 NutClient 经 SocketNutTransport 完成认证、列表与 INSTCMD 全链路。"""
         received_commands: list[str] = []
 
         def handler(conn: socket.socket) -> None:
@@ -385,6 +408,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
             session3.close()
 
     def test_socket_transport_line_length_and_timeout(self) -> None:
+        """验证传输层强制单行长度上限，且读取停滞时抛出 NutTimeoutError。"""
         def long_handler(conn: socket.socket) -> None:
             conn.recv(4096)
             conn.sendall(b'VAR dummy ups.model "' + (b"A" * 300) + b'"\n')
@@ -417,6 +441,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
             session_t.close()
 
     def test_socket_transport_starttls_modes(self) -> None:
+        """验证 optional 模式容忍服务端未配置 TLS、required 模式拒绝，且非 TLS 数据握手失败。"""
         def not_configured_handler(conn: socket.socket) -> None:
             buf = b""
             while True:
@@ -467,6 +492,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
             s3.close()
 
     def test_socket_transport_connection_error(self) -> None:
+        """验证连接被拒绝时映射为 NutConnectionError。"""
         cfg = NutConnectionConfig(host="127.0.0.1", port=3493)
         client = NutClient(SocketNutTransport(cfg), config=cfg)
         with patch("nut_socket_transport.socket.create_connection", side_effect=OSError("refused")):

@@ -1,3 +1,4 @@
+"""验证 package_guard 运行包重打包：保留原二进制、注入 ups-guard 并拒绝篡改输入。"""
 import hashlib
 import importlib.util
 import io
@@ -9,6 +10,7 @@ import pytest
 
 
 def test_guard_repack_preserves_binaries_and_rejects_tampered_input(tmp_path):
+    """验证重打包后摘要更新、符号链接展开为实体文件、篡改归档被拒绝且 manifest 不变。"""
     script = Path(__file__).resolve().parents[1] / "tools" / "package_guard.py"
     spec = importlib.util.spec_from_file_location("nut_guard_packager", script)
     package = importlib.util.module_from_spec(spec)

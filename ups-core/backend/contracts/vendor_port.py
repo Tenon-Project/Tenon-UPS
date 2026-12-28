@@ -1,8 +1,9 @@
-"""UPS VendorProfilePort 跨插件契约定义。
+"""Cross-plugin contract definitions for the UPS VendorProfilePort.
 
-各厂商插件（ups-vendor-apc / dell / huawei / santak）仅承载声明式识别规则、
-NUT 驱动参数模板、设备 quirks 与状态/告警码映射，并通过 VendorProfilePort
-向 ups-core 提供匹配与参数模板能力。
+Each vendor plugin (ups-vendor-apc / dell / huawei / santak) carries only declarative
+identification rules, NUT driver parameter templates, device quirks, and status/alarm
+code mappings, and exposes matching and parameter-template capabilities to ups-core
+through VendorProfilePort.
 """
 from __future__ import annotations
 

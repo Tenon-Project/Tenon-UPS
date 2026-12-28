@@ -75,6 +75,7 @@
     <v-skeleton-loader v-if="loading && !upsNodes.length && !computeNodes.length" type="article@2" />
 
     <v-card v-else-if="!upsNodes.length && !computeNodes.length" variant="outlined" class="ups-surface-card pa-8 text-center text-medium-emphasis">
+      <StateIllustration name="no-clusters" />
       {{ tr('plugin.ups-core.topology.empty', '暂无 UPS 或受管节点，请先添加 UPS 设备') }}
     </v-card>
 
@@ -455,7 +456,9 @@
 </template>
 
 <script>
+import { StateIllustration } from '@tenon/plugin-ui'
 export default {
+  components: { StateIllustration },
   name: 'UpsTopologyView',
   inject: {
     httpClient: { default: null },

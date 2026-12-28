@@ -91,6 +91,14 @@ class UpsActionNotSupportedError(ValueError):
 
 
 def _iso_or_none(value: object) -> str | None:
+    """把时间或任意字段值归一为 ISO 字符串，空值返回 None。
+
+    Args:
+        value: 原始字段值。
+
+    Returns:
+        字符串形式的值；None 或空串时返回 None。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -99,6 +107,15 @@ def _iso_or_none(value: object) -> str | None:
 
 
 def _load_json_value(value: object, default: object) -> object:
+    """把可能是 JSON 字符串或已解析对象的字段安全转为对象，失败回退默认值。
+
+    Args:
+        value: 原始字段值。
+        default: 解析失败或类型不符时返回的默认值。
+
+    Returns:
+        解析后的字典或列表对象，或 default。
+    """
     if isinstance(value, (dict, list)):
         return value
     if isinstance(value, str) and value.strip():
@@ -110,6 +127,14 @@ def _load_json_value(value: object, default: object) -> object:
 
 
 def _format_access_point(conn_fields: MappingProxyType | dict[str, object]) -> str:
+    """把接入连接字段渲染为人类可读的接入点标签。
+
+    Args:
+        conn_fields: 接入连接记录字段映射。
+
+    Returns:
+        按接入方式区分的中文标签，如「SNMP · 161」「节点(xxxxxxxx) · nut:port」。
+    """
     mode = str(conn_fields.get("access_mode") or "host")
     port = str(conn_fields.get("port") or "")
     node_uuid = str(conn_fields.get("node_uuid") or "")
@@ -123,6 +148,14 @@ def _format_access_point(conn_fields: MappingProxyType | dict[str, object]) -> s
 
 
 def _serialize_connection(conn: RecordDTO) -> dict[str, object]:
+    """把接入连接记录序列化为接口响应结构，凭据仅返回掩码引用。
+
+    Args:
+        conn: UpsConnection 记录 DTO。
+
+    Returns:
+        可序列化字典，敏感参数经脱敏处理。
+    """
     f = conn.fields
     secret_ref = str(f.get("secret_ref") or "")
     params_obj = _load_json_value(f.get("params_json"), {})
@@ -151,6 +184,14 @@ def _serialize_connection(conn: RecordDTO) -> dict[str, object]:
 
 
 def _serialize_capability(cap: RecordDTO | None) -> dict[str, object] | None:
+    """把能力记录序列化为接口响应结构。
+
+    Args:
+        cap: UpsCapability 记录 DTO，可为 None。
+
+    Returns:
+        含变量表、instcmd、可写变量与 quirks 的字典；入参为 None 时返回 None。
+    """
     if cap is None:
         return None
     f = cap.fields
@@ -171,6 +212,14 @@ def _serialize_capability(cap: RecordDTO | None) -> dict[str, object] | None:
 
 
 def _serialize_event(evt: RecordDTO) -> dict[str, object]:
+    """把 UPS 事件记录序列化为接口响应结构，元数据经脱敏处理。
+
+    Args:
+        evt: UpsEvent 记录 DTO。
+
+    Returns:
+        可序列化字典，含确认状态与发生/解决时间。
+    """
     f = evt.fields
     meta = _load_json_value(f.get("metadata_json"), {})
     safe_meta = redact_sensitive_mapping(meta) if isinstance(meta, dict) else {}
@@ -199,6 +248,17 @@ def _serialize_device_summary(
     live_state: dict[str, object] | None,
     supplied_node_count: int,
 ) -> dict[str, object]:
+    """组装单台 UPS 的列表摘要视图，实时字段优先取缓存值。
+
+    Args:
+        device: UpsDevice 记录 DTO。
+        connections: 该设备的接入连接视图列表。
+        live_state: 实时状态字典，可为 None。
+        supplied_node_count: 受该 UPS 供电的节点数量。
+
+    Returns:
+        可序列化摘要字典，含状态、遥测、接入点与受供节点数。
+    """
     f = device.fields
     primary_conn = connections[0] if connections else None
     summary_status = str(
@@ -245,6 +305,16 @@ def _serialize_device_summary(
 
 
 def _read_setting_int(ctx: PluginContext, key: str, default: int) -> int:
+    """读取整型系统设置项，缺失或异常时回退默认值。
+
+    Args:
+        ctx: 插件请求上下文。
+        key: 设置项键名。
+        default: 默认值。
+
+    Returns:
+        设置值或默认值。
+    """
     try:
         raw = ctx.settings.get(key)
         return int(raw) if raw is not None else default
@@ -253,6 +323,16 @@ def _read_setting_int(ctx: PluginContext, key: str, default: int) -> int:
 
 
 def _read_setting_bool(ctx: PluginContext, key: str, default: bool) -> bool:
+    """读取布尔型系统设置项，缺失或异常时回退默认值。
+
+    Args:
+        ctx: 插件请求上下文。
+        key: 设置项键名。
+        default: 默认值。
+
+    Returns:
+        设置值或默认值。
+    """
     try:
         raw = ctx.settings.get(key)
         return bool(raw) if raw is not None else default
@@ -261,6 +341,14 @@ def _read_setting_bool(ctx: PluginContext, key: str, default: bool) -> bool:
 
 
 def _visible_node_map(ctx: PluginContext) -> dict[str, dict[str, object]]:
+    """构建当前用户可见节点的索引映射，节点服务异常时返回空映射。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        按节点 UUID 索引的节点信息映射。
+    """
     try:
         resp = ctx.nodes.list_visible(page=1, page_size=200)
     except Exception:
@@ -276,12 +364,28 @@ def _visible_node_map(ctx: PluginContext) -> dict[str, dict[str, object]]:
 
 
 def list_visible_nodes(ctx: PluginContext) -> list[dict[str, object]]:
-    """供手动添加对话框节点选择器使用。"""
+    """列出当前用户可见节点，供手动添加设备时的节点选择器使用。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        节点信息字典组成的列表。
+    """
     return list(_visible_node_map(ctx).values())
 
 
 def compute_global_summary(ctx: PluginContext) -> dict[str, int]:
-    """统计顶部概览 KPI：总数、电池供电、告警、受影响节点。"""
+    """统计仪表盘顶部概览 KPI：设备总数、电池供电数、告警数与受影响节点数。
+
+    告警口径覆盖电池供电、告警、严重、故障保护、数据陈旧与失联六种状态。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        含 total、onBatteryCount、alertCount 与 affectedNodeCount 的字典。
+    """
     device_repo = ctx.data.repository("UpsDevice")
     total = int(device_repo.count(DataQuery()))
     on_battery = int(
@@ -333,7 +437,17 @@ def compute_global_summary(ctx: PluginContext) -> dict[str, int]:
 
 
 def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, object]:
-    """分页查询 UPS 设备列表，附带实时缓存状态、主连接与受供电节点数。"""
+    """分页查询 UPS 设备列表，附带实时缓存状态、接入连接与受供电节点数。
+
+    按接入方式筛选时改为一次性取满候选集，避免跨页过滤导致结果不完整。
+
+    Args:
+        ctx: 插件请求上下文。
+        filters: 列表筛选条件，含状态、厂商、启用开关、关键字与分页参数。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+    """
     filter_list: list[DataFilter] = []
     if filters.summary_status:
         filter_list.append(DataFilter("summary_status", "eq", filters.summary_status))
@@ -419,7 +533,19 @@ def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, ob
 
 
 def get_ups_detail(ctx: PluginContext, ups_id: str) -> dict[str, object]:
-    """读取单个 UPS 完整详情（含连接、能力、关联供电节点、最近事件）。"""
+    """读取单台 UPS 的完整详情，含接入连接、能力声明、受供电节点与最近事件。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        设备摘要字典，并附加 connections、capability、associatedNodes
+        与 recentEvents 四个明细字段。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -490,6 +616,14 @@ def get_ups_detail(ctx: PluginContext, ups_id: str) -> dict[str, object]:
 
 
 def _secret_key_for_idempotency(idempotency_key: str) -> str:
+    """由幂等键派生确定性的凭据存储键，保证重复提交复用同一份凭据。
+
+    Args:
+        idempotency_key: 客户端幂等键。
+
+    Returns:
+        形如 conn_<24 位摘要> 的凭据键。
+    """
     digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:24]
     return f"conn_{digest}"
 
@@ -500,7 +634,16 @@ def _store_secret_if_present(
     *,
     secret_key: str,
 ) -> tuple[str, str]:
-    """在事务外将连接凭据写入宿主 SecretPort，返回 `(secret_ref, stored_key)`。"""
+    """在数据库事务之外把接入凭据写入宿主密钥服务。
+
+    Args:
+        ctx: 插件请求上下文。
+        conn_input: 接入配置输入，含凭据集合。
+        secret_key: 凭据存储键。
+
+    Returns:
+        二元组，分别为凭据引用串与实际存储键；无凭据时均为空串。
+    """
     if not conn_input.secrets.has_any():
         return ("", "")
     stored = ctx.secrets.store(
@@ -513,6 +656,15 @@ def _store_secret_if_present(
 
 
 def _delete_secret_quietly(ctx: PluginContext, secret_ref: str) -> None:
+    """按凭据引用删除宿主密钥，引用为空或删除失败时静默跳过。
+
+    Args:
+        ctx: 插件请求上下文。
+        secret_ref: 凭据引用串，形如 plugin-secret://<ns>/<path>/<key>。
+
+    Returns:
+        无返回值。
+    """
     if not secret_ref:
         return
     key = secret_ref.rsplit("/", 1)[-1]
@@ -525,6 +677,15 @@ def _delete_secret_quietly(ctx: PluginContext, secret_ref: str) -> None:
 
 
 def _build_driver_target(ups_id: str, conn: RecordDTO) -> tuple[DriverTarget, str]:
+    """把接入连接记录转换为驱动侧目标对象，并保留标量类型参数。
+
+    Args:
+        ups_id: UPS 设备标识。
+        conn: UpsConnection 记录 DTO。
+
+    Returns:
+        二元组，分别为 DriverTarget 与驱动种类标识。
+    """
     f = conn.fields
     params_obj = _load_json_value(f.get("params_json"), {})
     params: dict[str, str | int | float | bool] = {}
@@ -554,7 +715,23 @@ def create_ups_device(
     data: UpsCreateInput,
     idempotency_key: str,
 ) -> tuple[dict[str, object], bool]:
-    """创建 UPS 设备及其初始接入配置与空能力记录。"""
+    """创建 UPS 设备及其初始接入配置与空能力记录。
+
+    未指定厂商时按厂商名与型号做画像匹配自动归属；凭据在事务外先写入密钥
+    服务，事务失败时回滚清理已写入的凭据。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        data: 设备创建参数，含元数据、标签与接入配置。
+        idempotency_key: 客户端幂等键，为空时自动生成。
+
+    Returns:
+        二元组，分别为设备摘要视图与是否为本次新建。
+
+    Raises:
+        ValueError: 接入配置或厂商信息校验失败。
+    """
     idem_key = (idempotency_key or uuid4().hex).strip()
     vendor_id = data.vendor_id
     vendor_plugin_id = ""
@@ -702,7 +879,24 @@ def update_ups_device(
     ups_id: str,
     data: UpsUpdateInput,
 ) -> dict[str, object]:
-    """更新 UPS 设备元数据及可选接入配置，强制执行 CAS version 校验。"""
+    """更新 UPS 设备元数据及可选接入配置，强制按 CAS 版本号做并发校验。
+
+    新凭据先在事务外写入密钥服务，事务成功后再删除旧凭据引用；
+    接入配置变化会重新向驱动下发目标配置。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        ups_id: UPS 设备标识。
+        data: 设备更新参数，含期望版本号与可选接入配置。
+
+    Returns:
+        更新后的设备详情字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsConflictError: 设备或接入配置版本号冲突。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -816,7 +1010,21 @@ def delete_ups_device(
     ups_id: str,
     expected_version: int | None = None,
 ) -> None:
-    """删除 UPS 设备及其附属连接/能力/事件记录，并在事务外清理 Secret 与缓存。"""
+    """删除 UPS 设备及其附属供电馈线、插口、事件、能力与连接记录。
+
+    驱动配置移除、凭据清理与实时缓存删除均在数据库事务之外执行，
+    避免在事务内产生外部副作用。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        ups_id: UPS 设备标识。
+        expected_version: 期望版本号，为 None 时按当前版本删除。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsConflictError: 版本号冲突。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -862,7 +1070,18 @@ def save_capability_report(
     ctx: PluginContext,
     report: DriverCapabilityReport,
 ) -> dict[str, object]:
-    """将驱动上报或探测得到的 `DriverCapabilityReport` 落库。"""
+    """把驱动上报或探测得到的能力报告落库，已存在则按版本 CAS 更新。
+
+    Args:
+        ctx: 插件请求上下文。
+        report: 驱动能力探测报告。
+
+    Returns:
+        落库后的能力视图字典。
+
+    Raises:
+        UpsNotFoundError: 目标 UPS 设备不存在。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(report.ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {report.ups_id}")
@@ -922,6 +1141,21 @@ def refresh_ups_capabilities(
     actor_user_id: int,
     ups_id: str,
 ) -> dict[str, object]:
+    """提交 UPS 能力刷新请求，转为异步操作任务执行。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 发起刷新的用户标识。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        异步操作的状态视图字典。
+
+    Raises:
+        PluginPermissionError: 操作者不具备 UPS 管理权限。
+        UpsNotFoundError: 设备不存在。
+        UpsActionNotSupportedError: 设备尚未配置接入连接。
+    """
     from .async_operations import enqueue_capability_refresh
     return enqueue_capability_refresh(ctx, actor_user_id=actor_user_id, ups_id=ups_id)
 
@@ -932,7 +1166,22 @@ def _refresh_ups_capabilities_now(
     actor_user_id: int,
     ups_id: str,
 ) -> dict[str, object]:
-    """向驱动插件请求能力探测并持久化到 `UpsCapability`。"""
+    """同步向驱动插件请求能力探测，并把报告持久化到能力表。
+
+    驱动以 quirk 声明节点侧异步派发时，返回待确认请求标识而不落库。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 发起刷新的用户标识，用于审计。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        能力视图字典；异步派发时含 pending_request_id 与原有能力版本号。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsActionNotSupportedError: 未配置接入连接，或驱动未启用、未返回能力列表。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -972,7 +1221,23 @@ def execute_ups_instcmd(
     idempotency_key: str,
     test_run_id: str = "",
 ) -> dict[str, object]:
-    """校验能力集后通过驱动执行 UPS 瞬间控制指令，并记录审计与执行历史。"""
+    """校验设备能力集后通过驱动下发 UPS 瞬间控制指令，并记录审计与执行历史。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        ups_id: UPS 设备标识。
+        cmd_input: 控制指令输入，含指令名与参数。
+        idempotency_key: 幂等键，透传给驱动避免重复执行。
+        test_run_id: 关联的自检运行标识，由自检流程传入。
+
+    Returns:
+        指令执行结果字典，含受理标记与响应码。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsActionNotSupportedError: 指令不被能力集支持或驱动不可用。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -1065,6 +1330,14 @@ def execute_ups_instcmd(
 
 
 def _severity_for_summary_status(summary_status: str) -> str:
+    """把 UPS 汇总状态映射为告警级别。
+
+    Args:
+        summary_status: 汇总状态枚举值。
+
+    Returns:
+        critical / warning / info 三档级别之一。
+    """
     if summary_status in {
         UpsSummaryStatus.CRITICAL.value,
         UpsSummaryStatus.FSD.value,
@@ -1089,6 +1362,20 @@ def _send_alert_notification(
     level: str,
     idempotency_key: str,
 ) -> None:
+    """向全部可见用户发送告警站内消息，受通知开关与幂等键约束。
+
+    用户查询失败、无接收者或通知开关关闭时静默跳过。
+
+    Args:
+        ctx: 插件请求上下文。
+        title: 消息标题，截断至 100 字符。
+        content: 消息正文，截断至 2000 字符。
+        level: 消息级别。
+        idempotency_key: 幂等键，避免同一告警重复推送。
+
+    Returns:
+        无返回值。
+    """
     if not _read_setting_bool(ctx, "notify_on_comm_lost", True):
         return
     try:
@@ -1117,7 +1404,21 @@ def ingest_telemetry_snapshot(
     ctx: PluginContext,
     snapshot: UpsTelemetrySnapshot,
 ) -> dict[str, object]:
-    """消费驱动上报的 UPS 遥测快照，更新状态、生成状态/通信告警事件并写缓存与时序。"""
+    """消费驱动上报的 UPS 遥测快照，更新状态、生成告警事件并写缓存与时序。
+
+    依据通信有效性推导最终汇总状态（失联优先、数据过期次之），并在状态发生
+    跃变时生成对应事件与站内通知。
+
+    Args:
+        ctx: 插件请求上下文。
+        snapshot: 驱动上报的遥测快照。
+
+    Returns:
+        写回缓存的实时状态字典，其中汇总状态与健康分已按本次判定覆盖。
+
+    Raises:
+        UpsNotFoundError: 目标 UPS 设备不存在。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(snapshot.ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {snapshot.ups_id}")
@@ -1360,7 +1661,18 @@ def ingest_telemetry_snapshot(
 
 
 def sweep_connection_validity(ctx: PluginContext, *, now: datetime | None = None) -> int:
-    """定时巡检启用连接的有效性：超 `3 * poll_interval` 未上报则标为 `stale` 并生成告警事件。"""
+    """巡检全部启用连接的有效性，超时未上报的标记为 stale 并生成告警事件。
+
+    仅处理已确认连接（connected），pending / stale / lost 状态跳过以避免
+    重复告警；失联与恢复通知在事务外统一发送。
+
+    Args:
+        ctx: 插件请求上下文。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        本轮发生状态跃变的连接数量。
+    """
     ref_now = now or datetime.now(timezone.utc)
     stale_multiplier = _read_setting_int(ctx, "stale_multiplier", DEFAULT_STALE_MULTIPLIER)
     conn_page = read_all(ctx.data.repository("UpsConnection"),
@@ -1444,7 +1756,15 @@ def sweep_connection_validity(ctx: PluginContext, *, now: datetime | None = None
 
 
 def list_ups_events(ctx: PluginContext, filters: UpsEventFilter) -> dict[str, object]:
-    """分页查询 UPS 事件列表。"""
+    """分页查询 UPS 事件列表，按发生时间倒序返回。
+
+    Args:
+        ctx: 插件请求上下文。
+        filters: 事件筛选条件，含设备、级别、确认状态与分页参数。
+
+    Returns:
+        含 items、total、page 与 pageSize 的字典。
+    """
     filter_list: list[DataFilter] = []
     if filters.ups_id:
         filter_list.append(DataFilter("ups_id", "eq", filters.ups_id))
@@ -1476,7 +1796,21 @@ def acknowledge_ups_event(
     event_id: str,
     expected_version: int | None = None,
 ) -> dict[str, object]:
-    """确认 UPS 事件告警（支持可选 CAS version）。"""
+    """确认一条 UPS 事件告警，记录确认人与确认时间并写入审计。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 执行确认的用户标识。
+        event_id: 事件标识。
+        expected_version: 期望版本号，为 None 时按当前版本确认。
+
+    Returns:
+        确认后的事件视图字典。
+
+    Raises:
+        UpsNotFoundError: 事件不存在。
+        UpsConflictError: 版本号冲突。
+    """
     evt = ctx.data.repository("UpsEvent").get(key=RecordKey(event_id))
     if evt is None:
         raise UpsNotFoundError(f"事件不存在: {event_id}")

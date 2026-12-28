@@ -1,9 +1,11 @@
-"""UPS DriverPort 跨插件契约定义。
+"""Cross-plugin contract definitions for the UPS DriverPort.
 
-参照 training-core / RunnerPort 设计：
-- 驱动插件在 plugin.yaml 中声明 `provides_driver_kinds`（如 `["nut"]`）；
-- 核心运行时与测试通过 `DriverPort` Protocol 及冻结 dataclass DTO 通信；
-- 跨插件边界传递时使用 `to_payload()` / `from_payload()` 序列化，严禁传递明文凭据。
+Modeled on the training-core / RunnerPort design:
+- Driver plugins declare `provides_driver_kinds` (e.g. `["nut"]`) in plugin.yaml;
+- The core runtime and tests communicate through the `DriverPort` Protocol and frozen
+  dataclass DTOs;
+- Values crossing the plugin boundary are serialized with `to_payload()` / `from_payload()`;
+  plaintext credentials must never be passed.
 """
 from __future__ import annotations
 

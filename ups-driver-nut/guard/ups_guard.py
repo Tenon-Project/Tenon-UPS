@@ -40,11 +40,13 @@ DEFAULT_SHUTDOWN_CMD = ("/sbin/shutdown", "-h", "now", "UPS protection triggered
 
 
 def _utc_iso(ts: float | None = None) -> str:
+    """返回 UTC ISO-8601 时间戳字符串。"""
     val = time.time() if ts is None else float(ts)
     return datetime.fromtimestamp(val, tz=timezone.utc).isoformat()
 
 
 def _atomic_write_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600) -> None:
+    """以临时文件加 os.replace 原子写入 JSON，并设置文件权限。"""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(dict(payload), ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
@@ -53,6 +55,7 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any], mode: int = 0o600
 
 
 def _read_json_safe(path: Path, default: Any = None) -> Any:
+    """读取 JSON 文件；不存在或解析失败时返回默认值。"""
     if not path.is_file():
         return default
     try:
@@ -62,6 +65,7 @@ def _read_json_safe(path: Path, default: Any = None) -> Any:
 
 
 def _append_audit(state_dir: Path, entry: Mapping[str, Any]) -> None:
+    """向 state_dir/audit.log 追加一行带时间戳的审计 JSON。"""
     state_dir.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"ts": _utc_iso(), **dict(entry)}, ensure_ascii=False, sort_keys=True)
     audit_file = state_dir / "audit.log"
@@ -70,6 +74,7 @@ def _append_audit(state_dir: Path, entry: Mapping[str, Any]) -> None:
 
 
 def _append_offline_run(state_dir: Path, run_record: Mapping[str, Any]) -> None:
+    """追加离线保护运行记录，最多保留最近 100 条并原子落盘。"""
     state_dir.mkdir(parents=True, exist_ok=True)
     runs_path = state_dir / "offline_runs.json"
     existing = _read_json_safe(runs_path, [])
@@ -84,6 +89,7 @@ def _append_offline_run(state_dir: Path, run_record: Mapping[str, Any]) -> None:
 
 @contextmanager
 def _shutdown_lock(state_dir: Path) -> Iterator[None]:
+    """对 shutdown.lock 加 fcntl 排他锁，保证关机动作硬去重。"""
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / "shutdown.lock"
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
@@ -98,6 +104,7 @@ def _shutdown_lock(state_dir: Path) -> Iterator[None]:
 
 
 def _load_guard_state(state_dir: Path) -> dict[str, Any]:
+    """读取守护状态文件并归一化为固定字段结构。"""
     raw = _read_json_safe(state_dir / "guard_state.json", {})
     if not isinstance(raw, dict):
         raw = {}
@@ -114,12 +121,14 @@ def _load_guard_state(state_dir: Path) -> dict[str, Any]:
 
 
 def _save_guard_state(state_dir: Path, state: Mapping[str, Any]) -> None:
+    """刷新 updated_at 后原子写回守护状态文件。"""
     payload = dict(state)
     payload["updated_at"] = _utc_iso()
     _atomic_write_json(state_dir / "guard_state.json", payload, mode=0o600)
 
 
 def compute_policy_signature(signable: Mapping[str, Any], hmac_key: str) -> str:
+    """对规范化 JSON 序列化后的策略内容计算 HMAC-SHA256 签名。"""
     canonical = json.dumps(signable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hmac.new(hmac_key.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -235,6 +244,7 @@ def query_upsd_vars(
 
 
 def _parse_float(val: Any) -> float | None:
+    """将任意值安全解析为有限浮点数；非法或布尔值返回 None。"""
     if val is None or isinstance(val, bool):
         return None
     try:
@@ -253,6 +263,7 @@ def _is_feed_available(
     guard_runtime_below_seconds: float,
     trigger_on_battery: bool,
 ) -> bool:
+    """判断单路供电是否可用：状态健康、电量与剩余续航满足关机窗口。"""
     if not vars_map:
         return False
     raw_status = str(vars_map.get("ups.status") or "").upper()
@@ -322,6 +333,7 @@ def _stop_vms_with_virsh(
     virsh_bin: str = "",
     timeout_seconds: int = DEFAULT_VIRSH_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
+    """经 virsh 优雅关闭全部运行中虚拟机并确认关机完成；不可用时返回 skipped。"""
     resolved = virsh_bin.strip() if virsh_bin.strip() else (shutil.which("virsh") or "")
     if not resolved or not Path(resolved).exists():
         return {"action_kind": "stop_vms", "state": "skipped", "reason": "virsh_not_available"}
@@ -378,6 +390,7 @@ def _stop_vms_with_virsh(
 
 
 def _execute_shutdown_command(shutdown_cmd: str = "") -> tuple[bool, str]:
+    """执行关机命令（默认 /sbin/shutdown -h now），返回成功标志与输出。"""
     if shutdown_cmd.strip():
         argv = shlex.split(shutdown_cmd.strip())
     else:
@@ -561,7 +574,7 @@ def run_daemon_tick(
         _save_guard_state(state_dir, guard_state)
         return {"state": "idle", "alert_only": True, "reason": "offline_trigger_not_matched", "feeds": feed_statuses}
 
-    # redundancy_ok is False
+    # 冗余不足：进入或维持延时等待状态
     guard_state["ol_stable_since"] = None
     if cur_state in {"idle", "cancelled"}:
         guard_state["state"] = "pending_delay"
@@ -791,6 +804,7 @@ def run_cancel(*, state_dir: Path, reason: str = "") -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """构建 daemon / final-shutdown / cancel / status / stop-vms 子命令解析器。"""
     parser = argparse.ArgumentParser(prog="ups-guard", description="Tenon UPS offline protection guard")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -826,6 +840,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """CLI 入口：按子命令分发守护循环、最终关机、取消或状态查询。"""
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.command == "stop-vms":

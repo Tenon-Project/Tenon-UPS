@@ -1,3 +1,8 @@
+"""市电恢复后节点自动重上电与负载租约释放服务。
+
+以 ActionExecution 承载 recover_node 状态机，按节点供电需求的恢复方式
+（wol / ipmi / ups_delay / auto）派发上电动作，并在供电稳定后释放维护租约。
+"""
 from __future__ import annotations
 
 from .hook_service import invoke_hook
@@ -25,10 +30,30 @@ RELEASE_TASK = "ups_core.release_workload_leases"
 
 
 def _publish_state(ctx, action):
+    """通过状态流推送单条恢复记录的状态变化事件。
+
+    Args:
+        ctx: 插件请求上下文。
+        action: 恢复操作的 ActionExecution 记录。
+
+    Returns:
+        无返回值。
+    """
     publish_ups_status_stream(ctx, "ups.recovery.changed", {"action_id": str(action.key.id), "node_uuid": str(action.fields["node_uuid"]), "state": str(action.fields["state"])})
 
 
 def mapping(value):
+    """把 JSON 字符串或映射对象规范化为字典。
+
+    Args:
+        value: 原始字段值，可为字符串、字典或 None。
+
+    Returns:
+        字典；None 时返回空字典。
+
+    Raises:
+        ValueError: 解析结果不是 JSON 对象。
+    """
     parsed = json.loads(value) if isinstance(value, str) else value
     if parsed is None:
         return {}
@@ -38,6 +63,17 @@ def mapping(value):
 
 
 def dependencies(value):
+    """把节点依赖字段规范化为字符串列表。
+
+    Args:
+        value: 原始字段值，可为 JSON 字符串、列表或 None。
+
+    Returns:
+        依赖节点标识列表；None 时返回空列表。
+
+    Raises:
+        ValueError: 值不是列表，或列表元素不是字符串。
+    """
     parsed = json.loads(value) if isinstance(value, str) else value
     if parsed is None:
         return []
@@ -47,6 +83,16 @@ def dependencies(value):
 
 
 def records(ctx, model, filters=()):
+    """分页遍历指定模型的全部匹配记录，以生成器逐条产出。
+
+    Args:
+        ctx: 插件请求上下文。
+        model: 模型名称。
+        filters: 过滤条件元组。
+
+    Yields:
+        逐条产出匹配的记录 DTO。
+    """
     page = 1
     while True:
         result = ctx.data.repository(model).list(DataQuery(filters=filters, page=page, page_size=100))
@@ -57,11 +103,35 @@ def records(ctx, model, filters=()):
 
 
 def _online(ctx, node):
+    """判断指定节点当前是否处于在线状态。
+
+    Args:
+        ctx: 插件请求上下文。
+        node: 节点 UUID。
+
+    Returns:
+        节点存在且在线时返回 True。
+    """
     count = ctx.nodes.count(node_ids=(node,))
     return count.total == 1 and count.online == 1
 
 
 def _ready(ctx, node, settings, now, *, allow_output_off=False):
+    """判断节点的全部供电馈线是否已满足自动恢复的供电与健康条件。
+
+    要求每条馈线所属 UPS 均启用、处于在线（OL）状态、不含禁用标志位、
+    电量不低于配置阈值，且接入连接处于 connected 且采样新鲜。
+
+    Args:
+        ctx: 插件请求上下文。
+        node: 节点 UUID。
+        settings: 已校验的恢复配置。
+        now: 当前时间戳（秒）。
+        allow_output_off: 是否允许 UPS 输出处于关闭状态（ups_delay 场景）。
+
+    Returns:
+        全部馈线均满足条件时返回 True，否则返回 False。
+    """
     feeds = list(records(ctx, "PowerFeed", (DataFilter("node_uuid", "eq", node), DataFilter("enabled", "eq", True))))
     if not feeds:
         return False
@@ -85,6 +155,16 @@ def _ready(ctx, node, settings, now, *, allow_output_off=False):
 
 
 def release_workload_leases(ctx, run_id, node_uuid=""):
+    """释放指定保护运行中已停止任务的节点后台维护租约。
+
+    Args:
+        ctx: 插件请求上下文。
+        run_id: 保护运行标识。
+        node_uuid: 限定释放的节点 UUID，为空时处理全部节点。
+
+    Raises:
+        RuntimeError: 维护租约尚未成功退出。
+    """
     for action in records(ctx, "ActionExecution", (DataFilter("run_id", "eq", run_id), DataFilter("action_kind", "eq", "stop_tasks"))):
         if node_uuid and str(action.fields.get("node_uuid")) != node_uuid:
             continue
@@ -97,6 +177,17 @@ def release_workload_leases(ctx, run_id, node_uuid=""):
 
 
 def sweep_workload_lease_cleanup(ctx):
+    """扫描待释放的维护租约，供电稳定达标后逐个执行释放。
+
+    仅当保护运行已完成、节点供电健康且稳定时长满足配置时才标记待释放，
+    单个节点释放失败不影响其余节点。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        无返回值；释放结果写回 ActionExecution 记录。
+    """
     pending_nodes = set()
     now = time.time()
     for action in records(ctx, "ActionExecution", (DataFilter("action_kind", "eq", "stop_tasks"),)):
@@ -128,6 +219,18 @@ def sweep_workload_lease_cleanup(ctx):
 
 
 def release_leases_worker(ctx, payload):
+    """维护租约释放 worker 入口。
+
+    Args:
+        ctx: 插件请求上下文。
+        payload: worker 载荷，必须仅含 run_id。
+
+    Returns:
+        含 released 标记的字典。
+
+    Raises:
+        ValueError: worker 载荷结构非法。
+    """
     from ..serializers import validate_run_id_param
     if type(payload) is not dict or set(payload) != {"run_id"}:
         raise ValueError("租约清理参数非法")
@@ -136,6 +239,18 @@ def release_leases_worker(ctx, payload):
 
 
 def sweep_recovery(ctx: PluginContext, *, now: datetime | None = None) -> int:
+    """扫描节点供电需求与恢复记录，驱动来电自动恢复状态机前进。
+
+    负责为已配置恢复方式的已关机节点补建恢复记录、按稳定时长与依赖关系
+    投递上电任务、确认上线结果、判定超时与配置变更取消，并推送终态通知。
+
+    Args:
+        ctx: 插件请求上下文。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        本轮新投递的上电任务数量。
+    """
     timestamp = (now or datetime.now(timezone.utc)).timestamp()
     requirements = {str(row.fields["node_uuid"]): row for row in records(ctx, "NodePowerRequirement")}
     recoveries = {(str(row.fields["run_id"]), str(row.fields["node_uuid"])): row for row in records(ctx, "ActionExecution", (DataFilter("action_kind", "eq", "recover_node"),))}
@@ -196,6 +311,16 @@ def sweep_recovery(ctx: PluginContext, *, now: datetime | None = None) -> int:
 
 
 def _notify_terminal_recoveries(ctx):
+    """对处于终态且尚未通知过的恢复记录发送站内消息。
+
+    按记录状态与尝试次数生成幂等键，避免重复通知；单个记录失败不影响其余。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        无返回值。
+    """
     titles = {"succeeded": "节点来电恢复完成", "failed": "节点来电恢复失败", "cancelled": "节点来电恢复已取消"}
     for action in records(ctx, "ActionExecution", (DataFilter("action_kind", "eq", "recover_node"), DataFilter("state", "in", list(titles)))):
         state = str(action.fields["state"])
@@ -215,6 +340,15 @@ def _notify_terminal_recoveries(ctx):
 
 
 def _complete_lease_cleanup(ctx, action):
+    """在恢复成功后补齐维护租约释放，并记录释放完成标记。
+
+    Args:
+        ctx: 插件请求上下文。
+        action: 已成功的恢复 ActionExecution 记录。
+
+    Returns:
+        无返回值；释放失败时静默跳过，等待后续扫描重试。
+    """
     result = mapping(action.fields.get("result_json"))
     if result.get("leases_released") is True:
         return
@@ -226,6 +360,21 @@ def _complete_lease_cleanup(ctx, action):
 
 
 def recover_node_worker(ctx: PluginContext, payload: object) -> dict:
+    """执行一条节点来电恢复任务，按配置方式派发上电指令。
+
+    执行前复核恢复配置版本、供电健康度、稳定时长与依赖节点在线状态；
+    支持 WoL 魔术包、IPMI 上电、UPS 输出恢复与等待硬件自恢复四种方式。
+
+    Args:
+        ctx: 插件请求上下文。
+        payload: worker 载荷，必须仅含 action_id。
+
+    Returns:
+        含 executed 标记的字典；失败时附带 state=failed。
+
+    Raises:
+        ValueError: worker 载荷结构非法，或 WoL 发送节点配置不合法。
+    """
     if type(payload) is not dict or set(payload) != {"action_id"}:
         raise ValueError("恢复任务参数非法")
     from ..serializers import validate_run_id_param
@@ -289,6 +438,15 @@ def recover_node_worker(ctx: PluginContext, payload: object) -> dict:
 
 
 def list_recovery(ctx):
+    """汇总节点供电恢复需求与历史恢复记录，供前端配置页展示。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        含 requirements 与 actions 两个列表的字典；凭据仅返回是否已配置，
+        不回传密钥内容。
+    """
     requirements = []
     for row in records(ctx, "NodePowerRequirement"):
         fields = row.fields
@@ -300,6 +458,21 @@ def list_recovery(ctx):
 
 
 def retry_recovery(ctx, action_id, expected_version, actor_user_id):
+    """按当前供电需求配置重试一条失败或已取消的恢复记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        action_id: 恢复记录标识。
+        expected_version: 期望的记录版本号，用于乐观锁并发控制。
+        actor_user_id: 发起重试的用户标识，用于审计。
+
+    Returns:
+        含记录标识、状态与新版本号的字典。
+
+    Raises:
+        UpsNotFoundError: 恢复记录不存在或动作类型不匹配。
+        UpsConflictError: 记录状态或版本已变化，或节点未启用恢复策略。
+    """
     from .device_service import UpsConflictError, UpsNotFoundError
     action = ctx.data.repository("ActionExecution").get(key=RecordKey(action_id))
     if action is None or action.fields.get("action_kind") != "recover_node":

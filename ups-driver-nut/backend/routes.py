@@ -19,6 +19,7 @@ ALLOWED_PROCESS_LOG_STREAMS = frozenset({"all", "stdout", "stderr"})
 
 
 def _validate_process_name(raw: Any) -> str:
+    """校验托管进程名仅允许 nut-upsd 或 nut-drv-* 前缀，非法时抛出 ValueError。"""
     name = str(raw or "").strip()
     if not name or not (name == "nut-upsd" or name.startswith("nut-drv-")):
         raise ValueError("仅允许查询 nut-upsd 或 nut-drv-* 托管进程")

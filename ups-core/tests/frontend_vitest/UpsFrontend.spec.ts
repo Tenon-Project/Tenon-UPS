@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tenon/plugin-ui', () => ({
+  StateIllustration: { name: 'StateIllustration', props: ['name', 'width'], template: '<img class="state-illustration-stub" :data-illustration="name" alt="" />' },
   PluginChart: {
     name: 'PluginChart',
     props: ['option', 'loading', 'empty', 'emptyText', 'height'],

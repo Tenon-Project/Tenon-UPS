@@ -33,6 +33,15 @@ class NodeRedundancyEvaluation:
 
 
 def _load_json(raw: object, default: object) -> object:
+    """把可能是 JSON 字符串或已解析对象的字段安全转为对象，失败回退默认值。
+
+    Args:
+        raw: 原始字段值。
+        default: 解析失败或类型不符时返回的默认值。
+
+    Returns:
+        解析后的列表或字典对象，或 default。
+    """
     if isinstance(raw, (list, dict)):
         return raw
     if isinstance(raw, str) and raw.strip():
@@ -44,7 +53,14 @@ def _load_json(raw: object, default: object) -> object:
 
 
 def read_safety_margin_seconds(ctx: PluginContext) -> int:
-    """读取电池供电续航安全余量（默认 60 秒）。"""
+    """读取电池供电续航安全余量配置，取值限定在 0..3600 秒。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        安全余量秒数；配置缺失或非法时返回默认值。
+    """
     try:
         raw = ctx.settings.get("safety_margin_seconds")
         if raw is not None:
@@ -107,6 +123,14 @@ def is_ups_feed_available(
 def _index_devices_and_connections(
     ctx: PluginContext,
 ) -> tuple[dict[str, RecordDTO], dict[str, RecordDTO]]:
+    """建立 UPS 设备与接入连接的索引映射，供批量冗余评估复用。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        二元组，分别为按设备标识索引的设备映射与按 ups_id 索引的连接映射。
+    """
     devices = read_all(ctx.data.repository("UpsDevice"), DataQuery(page=1, page_size=100)).records
     conns = read_all(ctx.data.repository("UpsConnection"), DataQuery(page=1, page_size=100)).records
     device_map = {str(d.key.id): d for d in devices}
@@ -127,7 +151,19 @@ def evaluate_node_redundancy_from_records(
     conn_map: Mapping[str, RecordDTO],
     safety_margin_seconds: int = DEFAULT_SAFETY_MARGIN_SECONDS,
 ) -> NodeRedundancyEvaluation:
-    """基于预加载记录评估单节点供电冗余状态。"""
+    """基于预加载的设备与连接记录评估单个节点的供电冗余状态。
+
+    Args:
+        node_uuid: 待评估节点 UUID。
+        feeds: 该节点的供电馈线记录序列。
+        requirement: 节点供电需求记录，可为 None。
+        device_map: 按设备标识索引的 UPS 设备映射。
+        conn_map: 按 ups_id 索引的接入连接映射。
+        safety_margin_seconds: 电池续航安全余量秒数。
+
+    Returns:
+        包含可用供电权重、馈线可用性明细与冗余结论的评估结果。
+    """
     req_fields = requirement.fields if requirement is not None else {}
     min_supplies = int(req_fields.get("min_supplies") or 1)
     priority = int(req_fields.get("priority") if req_fields.get("priority") is not None else 100)
@@ -188,7 +224,15 @@ def evaluate_node_redundancy_from_records(
 
 
 def evaluate_node_redundancy(ctx: PluginContext, node_uuid: str) -> NodeRedundancyEvaluation:
-    """评估指定节点的当前供电冗余状态。"""
+    """评估指定节点的当前供电冗余状态。
+
+    Args:
+        ctx: 插件请求上下文。
+        node_uuid: 待评估节点 UUID。
+
+    Returns:
+        该节点的供电冗余评估结果。
+    """
     device_map, conn_map = _index_devices_and_connections(ctx)
     feeds = ctx.data.repository("PowerFeed").list(
         DataQuery(filters=(DataFilter("node_uuid", "eq", node_uuid),), page=1, page_size=200)
@@ -216,12 +260,19 @@ def order_nodes_for_shutdown(
 
     若节点 B `depends_on` 节点 A，则 B 必须在 A 之前关机。
     同层节点按 priority 升序、node_uuid 升序排列。
+
+    Args:
+        evaluations: 按节点 UUID 索引的冗余评估结果映射。
+        candidate_nodes: 参与排序的候选节点序列。
+
+    Returns:
+        满足依赖约束的节点关机顺序列表。
     """
     node_set = set(candidate_nodes)
     if not node_set:
         return []
     in_degree: dict[str, int] = {n: 0 for n in node_set}
-    # B depends_on A => edge B -> A (B shuts down before A)
+    # B 依赖 A 时建立有向边 B -> A，表示 B 需先于 A 关机
     dependents_of: dict[str, list[str]] = {n: [] for n in node_set}
     for n in node_set:
         ev = evaluations.get(n)

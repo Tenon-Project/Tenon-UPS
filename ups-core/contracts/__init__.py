@@ -11,6 +11,16 @@ _BACKEND_CONTRACTS_DIR = _CORE_DIR / "backend" / "contracts"
 
 
 def _load_contracts_submodule(name: str):
+    """按文件路径直接加载 backend/contracts 下的契约子模块。
+
+    绕开常规包导入链，避免触发 backend/__init__.py 的插件注册副作用。
+
+    Args:
+        name: 契约模块名，不含 .py 后缀。
+
+    Returns:
+        已执行完毕并缓存到 sys.modules 的模块对象。
+    """
     pkg_name = "_ups_core_contracts"
     if pkg_name not in sys.modules:
         pkg = types.ModuleType(pkg_name)

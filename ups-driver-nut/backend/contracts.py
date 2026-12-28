@@ -88,6 +88,7 @@ def _to_payload_dict(obj: Any, context: str) -> dict[str, Any]:
 
 
 def _freeze_scalar_mapping(raw: Any, *, field_name: str) -> Mapping[str, str | int | float | bool]:
+    """将标量映射冻结为只读 MappingProxyType，拒绝空键与非标量值。"""
     if raw is None:
         return MappingProxyType({})
     if not isinstance(raw, Mapping):
@@ -104,6 +105,7 @@ def _freeze_scalar_mapping(raw: Any, *, field_name: str) -> Mapping[str, str | i
 
 
 def _freeze_nested_mapping(raw: Any, *, field_name: str) -> Mapping[str, Mapping[str, object]]:
+    """将嵌套映射逐层冻结为只读 MappingProxyType，拒绝空键与非映射值。"""
     if raw is None:
         return MappingProxyType({})
     if not isinstance(raw, Mapping):
@@ -130,6 +132,7 @@ class DriverCapability:
     version: str = "1.0.0"
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "kind": self.kind,
             "display_name": self.display_name,
@@ -154,6 +157,7 @@ class DriverTarget:
     poll_interval_seconds: int = 10
 
     def __post_init__(self) -> None:
+        """构造后校验访问模式、驱动、端口、密钥引用与轮询间隔合法性。"""
         ensure_safe_ups_id(self.ups_id, field_name="DriverTarget.ups_id")
         if self.access_mode not in ALLOWED_ACCESS_MODES:
             raise ValueError(f"DriverTarget.access_mode 非法: {self.access_mode!r}")
@@ -171,6 +175,7 @@ class DriverTarget:
             raise ValueError("poll_interval_seconds 必须在 1..3600 之间")
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ups_id": self.ups_id,
             "access_mode": self.access_mode,
@@ -185,6 +190,7 @@ class DriverTarget:
 
     @classmethod
     def from_payload(cls, payload: Any) -> "DriverTarget":
+        """从字典或 DTO 载荷严格解析并构造 DriverTarget。"""
         raw = _to_payload_dict(payload, "target")
         data = validate_strict_mapping(
             raw,
@@ -234,6 +240,7 @@ class DiscoveredUpsDevice:
     extra: Mapping[str, str | int | float | bool] = field(default_factory=lambda: MappingProxyType({}))
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "port": self.port,
             "driver": self.driver,
@@ -260,6 +267,7 @@ class DriverDiscoverRequest:
     timeout_seconds: int = 15
 
     def __post_init__(self) -> None:
+        """构造后校验访问模式、node_uuid 与超时范围合法性。"""
         if self.access_mode not in ALLOWED_ACCESS_MODES:
             raise ValueError(f"DriverDiscoverRequest.access_mode 非法: {self.access_mode!r}")
         if self.access_mode == "node" and not str(self.node_uuid or "").strip():
@@ -269,6 +277,7 @@ class DriverDiscoverRequest:
 
     @classmethod
     def from_payload(cls, payload: Any) -> "DriverDiscoverRequest":
+        """从字典或 DTO 载荷严格解析并构造发现请求。"""
         raw = _to_payload_dict(payload, "discover_request")
         data = validate_strict_mapping(
             raw,
@@ -301,6 +310,7 @@ class DriverDiscoverResult:
     error_message: str = ""
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ok": self.ok,
             "driver_kind": self.driver_kind,
@@ -322,6 +332,7 @@ class DriverApplyConfigResult:
     error_message: str = ""
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ok": self.ok,
             "ups_id": self.ups_id,
@@ -347,6 +358,7 @@ class UpsTelemetrySnapshot:
     error_message: str = ""
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ups_id": self.ups_id,
             "driver_kind": self.driver_kind,
@@ -373,6 +385,7 @@ class DriverCapabilityReport:
     probed_at: str = field(default_factory=utc_now_iso)
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ups_id": self.ups_id,
             "driver_kind": self.driver_kind,
@@ -395,6 +408,7 @@ class DriverInstcmdRequest:
 
     @classmethod
     def from_payload(cls, payload: Any) -> "DriverInstcmdRequest":
+        """从字典或 DTO 载荷严格解析控制命令请求并校验参数安全字符。"""
         raw = _to_payload_dict(payload, "instcmd_request")
         data = validate_strict_mapping(
             raw,
@@ -428,6 +442,7 @@ class DriverInstcmdResult:
     message: str = ""
 
     def to_payload(self) -> dict[str, object]:
+        """序列化为可 JSON 化的字典载荷。"""
         return {
             "ok": self.ok,
             "ups_id": self.ups_id,

@@ -1,4 +1,4 @@
-"""UPS Core 插件后端入口：绑定生命周期、路由、跨插件 Hook 与调度 Worker。"""
+"""UPS Core plugin backend entry: binds lifecycle, routes, cross-plugin hooks, and scheduled workers."""
 from __future__ import annotations
 
 from src.plugin_sdk import PluginContext

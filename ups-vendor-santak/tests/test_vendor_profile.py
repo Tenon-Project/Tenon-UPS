@@ -26,6 +26,7 @@ register_vendor_profile_from_mapping = vendor_svc.register_vendor_profile_from_m
 
 
 def test_santak_manifest_and_profile_structure() -> None:
+    """验证 plugin.yaml 清单与山特厂商画像结构（QX/Blazer/SNMP 四套驱动模板齐备）符合契约。"""
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-vendor-santak"
     assert manifest["group"] == "ups"
@@ -38,6 +39,7 @@ def test_santak_manifest_and_profile_structure() -> None:
 
 
 def test_santak_match_usb_megatec_and_models() -> None:
+    """验证 Megatec 0665/Krauler 0001 USB VID 与中文厂商/型号均命中山特画像，APC 身份不误匹配。"""
     clear_vendor_profiles()
     register_vendor_profile_from_mapping(profile.describe_profile())
 

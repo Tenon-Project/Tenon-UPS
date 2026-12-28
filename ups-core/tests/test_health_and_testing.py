@@ -1,3 +1,5 @@
+"""电池档案、自检安全预检、自检执行幂等与权限撤销后跳过调度的测试。"""
+
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -13,6 +15,15 @@ serializers = load_plugin_module("ups-core", "serializers")
 
 
 def ready_device(host, ctx):
+    """创建一台状态就绪的 UPS 设备：市电在线、满电、连接正常且支持快速自检。
+
+    Args:
+        host: FakeHost 测试宿主，用于构造请求。
+        ctx: 插件请求上下文。
+
+    Returns:
+        新建设备的 ID 字符串。
+    """
     response = routes.route_devices_create(ctx, host.request("POST", "/devices", data={"name": "Battery UPS", "connection": {"access_mode": "host", "driver": "dummy-ups", "port": "auto", "poll_interval": 10}}))
     assert response["http_status"] == 201
     uid = str(response["data"]["id"])
@@ -27,6 +38,7 @@ def ready_device(host, ctx):
 
 
 def test_battery_routes_validate_cas_and_idempotency(ups_host):
+    """校验电池档案接口遵循幂等键、乐观锁版本冲突返回 409，并拒绝未知字段。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     request = host.request("POST", "/batteries", data={"battery_model": "RBC", "installed_at": "2026-01-01", "health_percent": 90}, headers={"Idempotency-Key": "battery-one"})
@@ -48,6 +60,7 @@ def test_battery_routes_validate_cas_and_idempotency(ups_host):
 
 
 def test_test_precheck_rejects_stale_unsafe_and_unconfirmed_single_supply(ups_host):
+    """校验自检预检会拒绝数据过期、单路电源未确认以及已排程的自检请求。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     data = serializers.StartTestInput(test_type="quick")
@@ -66,6 +79,7 @@ def test_test_precheck_rejects_stale_unsafe_and_unconfirmed_single_supply(ups_ho
 
 
 def test_test_worker_claims_once_and_keeps_requested_thresholds(ups_host, monkeypatch):
+    """校验同一幂等键只派发一次自检，用户设定的电量阈值被保留，换阈值复用幂等键报冲突。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     result = tests.start_test(ctx, uid, serializers.StartTestInput(test_type="quick", min_battery_charge=98), actor_user_id=1, idempotency_key="one-test")
@@ -74,6 +88,15 @@ def test_test_worker_claims_once_and_keeps_requested_thresholds(ups_host, monkey
     calls = []
 
     def command(*args, **kwargs):
+        """桩函数：记录派发参数并在首次调用时驱动自检 worker 执行。
+
+        Args:
+            *args: 位置参数，测试不校验。
+            **kwargs: 关键字参数，被记录用于断言派发次数。
+
+        Returns:
+            固定返回已受理标记。
+        """
         calls.append(kwargs)
         tests.execute_test_worker(ctx, {"run_id": result["id"]})
         return {"accepted": True}
@@ -90,6 +113,7 @@ def test_test_worker_claims_once_and_keeps_requested_thresholds(ups_host, monkey
 
 
 def test_schedule_retains_user_and_does_not_run_after_permission_revocation(ups_host, monkeypatch):
+    """校验排程保留创建人，权限被撤销后自检任务标记为 skipped 而非继续执行。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     now = datetime.now(timezone.utc)
@@ -105,6 +129,7 @@ def test_schedule_retains_user_and_does_not_run_after_permission_revocation(ups_
 
 
 def test_generic_command_route_cannot_bypass_test_safety(ups_host):
+    """校验通用 instcmd 接口无法绕开自检安全预检，且不产生任何执行记录。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     service = load_plugin_module("ups-core", "services/device_service")
@@ -115,6 +140,7 @@ def test_generic_command_route_cannot_bypass_test_safety(ups_host):
 
 @pytest.mark.parametrize("result_text,expected", [("Done and passed", "passed"), ("Test failed", "failed"), ("unknown", "running"), ("not ok", "running")])
 def test_result_requires_an_unambiguous_success(ups_host, result_text, expected):
+    """校验只有语义明确的通过文本才判定自检成功，模糊文本保持 running。"""
     host, ctx = ups_host
     uid = ready_device(host, ctx)
     record = ctx.data.repository("TestRun").create(CreateRecord({"ups_id": uid, "test_type": "quick", "state": "running", "dispatch_state": "sent"}), idempotency_key=str(uuid4()))

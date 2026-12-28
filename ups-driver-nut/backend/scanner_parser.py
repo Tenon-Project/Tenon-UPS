@@ -23,10 +23,12 @@ KNOWN_UPS_USB_VENDORS: dict[str, tuple[str, str]] = {
 
 
 def _clean_ini_value(raw: str) -> str:
+    """去除 INI 值两侧空白与包裹的引号。"""
     return raw.strip().strip('"').strip("'").strip()
 
 
 def _infer_bus_type(driver: str, fields: Mapping[str, str]) -> str:
+    """依据驱动名与字段特征推断总线类型（snmp / usb / serial / unknown）。"""
     if driver == "snmp-ups" or "snmp_version" in fields or "community" in fields:
         return "snmp"
     if fields.get("vendorid") or fields.get("productid") or fields.get("bus"):

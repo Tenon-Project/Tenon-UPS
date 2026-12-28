@@ -15,6 +15,7 @@ scanner = load_nut_module("scanner_parser")
 
 
 def test_render_multi_ups_usb_serial_and_snmp_v2c_v3(nut_env) -> None:
+    """验证 USB/串口/SNMP v2c/v3 多目标配置渲染正确，且 Secret 对象的 repr 不回显明文。"""
     usb_id = str(uuid.uuid4())
     ser_id = str(uuid.uuid4())
     snmp2_id = str(uuid.uuid4())
@@ -117,6 +118,7 @@ def test_render_multi_ups_usb_serial_and_snmp_v2c_v3(nut_env) -> None:
     ],
 )
 def test_config_generator_blocks_injection_vectors(bad_value: str) -> None:
+    """验证换行、引号、反斜杠、NUL、命令替换等注入向量均被配置生成器拒绝。"""
     target = contracts.DriverTarget(
         ups_id=str(uuid.uuid4()),
         access_mode="host",
@@ -130,6 +132,7 @@ def test_config_generator_blocks_injection_vectors(bad_value: str) -> None:
 
 
 def test_config_generator_rejects_bad_upsd_port_and_unknown_param_keys() -> None:
+    """验证非法 upsd 端口（含 bool 混入）与未声明参数键均抛出 ValueError。"""
     with pytest.raises(ValueError):
         cfg.render_upsd_conf(port=80)
     with pytest.raises(ValueError):
@@ -148,6 +151,7 @@ def test_config_generator_rejects_bad_upsd_port_and_unknown_param_keys() -> None
 
 
 def test_secret_redaction_and_scanner_parsing_and_merge() -> None:
+    """验证错误消息脱敏、nut-scanner 输出解析、枚举设备过滤与跨来源去重合并。"""
     raw_err = "AUTH_FAILED community=my_secret_comm_42 priv=v3_priv_77"
     cleaned = cfg.redact_secrets(raw_err, ("my_secret_comm_42", "v3_priv_77"))
     assert "my_secret_comm_42" not in cleaned
@@ -212,7 +216,7 @@ def test_secret_redaction_and_scanner_parsing_and_merge() -> None:
         access_mode="node",
         node_uuid="node-001",
     )
-    assert len(enum_devs) == 2  # Random Mouse filtered out
+    assert len(enum_devs) == 2  # Random Mouse 非已知 UPS 厂商被过滤
     merged = scanner.merge_discovered_devices(parsed, enum_devs)
-    # 051d:0002/AS123456 deduplicated between scanner & enumerate_devices
+    # 051d:0002/AS123456 在 scanner 与 enumerate_devices 两个来源间被去重
     assert len(merged) == 3

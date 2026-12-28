@@ -1,4 +1,4 @@
-"""UPS Core 常量定义（权限码、实时流、缓存命名空间、审计动作、事件名）。"""
+"""UPS Core constants: permission codes, live streams, cache namespaces, audit actions, event names."""
 from __future__ import annotations
 
 from types import MappingProxyType
@@ -18,13 +18,14 @@ SCHEDULED_TEST_SWEEP_TASK_TYPE: Final = "ups_core.scheduled_test_sweep"
 TEST_EXECUTION_TASK_TYPE: Final = "ups_core.test_execution"
 MESSAGE_CATEGORY_ALERT: Final = "alert"
 
-# 权限码
+# Permission codes
 PERM_VIEW: Final = "plugin.ups-core.view"
 PERM_OPERATE: Final = "plugin.ups-core.operate"
 PERM_CONTROL: Final = "plugin.ups-core.control"
 PERM_POLICY: Final = "plugin.ups-core.policy"
 
-# 审计动作（必须与 @audit_action 声明一致；写入时传 module="" 归一到 插件:ups-core）
+# Audit actions (must match the @audit_action declarations; passing module="" on write
+# normalizes the module to 插件:ups-core)
 AUDIT_UPS_CREATE: Final = "ups_core.ups.create"
 AUDIT_UPS_UPDATE: Final = "ups_core.ups.update"
 AUDIT_UPS_DELETE: Final = "ups_core.ups.delete"
@@ -61,7 +62,7 @@ ALL_AUDIT_ACTIONS: Final = frozenset(
     }
 )
 
-# 领域事件名
+# Domain event names
 EVENT_UPS_CREATED: Final = "ups.device.created"
 EVENT_UPS_UPDATED: Final = "ups.device.updated"
 EVENT_UPS_DELETED: Final = "ups.device.deleted"
@@ -81,7 +82,7 @@ EVENT_TEST_STARTED: Final = "ups.test.started"
 EVENT_TEST_COMPLETED: Final = "ups.test.completed"
 EVENT_TEST_SKIPPED: Final = "ups.test.skipped"
 
-# 跨插件 API / Hook 名称
+# Cross-plugin API / hook names
 API_DRIVER_REGISTER: Final = "ups.driver.register"
 API_DRIVER_UNREGISTER: Final = "ups.driver.unregister"
 API_DRIVER_REPORT_SNAPSHOT: Final = "ups.driver.report_snapshot"
@@ -107,7 +108,7 @@ HOOK_DRIVER_SHUTDOWN_NODE: Final = "ups.driver.shutdown_node"
 HOOK_VENDOR_DESCRIBE: Final = "ups.vendor_profile.describe"
 HOOK_VENDOR_MATCH: Final = "ups.vendor_profile.match"
 
-# 默认限制
+# Default limits
 DEFAULT_POLL_INTERVAL_SECONDS: Final = 10
 MIN_POLL_INTERVAL_SECONDS: Final = 5
 MAX_POLL_INTERVAL_SECONDS: Final = 3600
@@ -127,7 +128,7 @@ MAX_PAGE_SIZE: Final = 200
 TREND_DEFAULT_HOURS: Final = 24
 TREND_MAX_HOURS: Final = 168
 
-# 保护策略枚举
+# Protection policy enums
 ALLOWED_TRIGGER_KINDS: Final = frozenset(
     {"on_battery", "low_battery", "runtime_below", "overload", "fault", "comm_lost"}
 )
@@ -137,7 +138,7 @@ ALLOWED_ACTION_KINDS: Final = frozenset(
 ALLOWED_POLICY_SCOPES: Final = frozenset({"global", "ups", "node", "selected"})
 ALLOWED_RECOVERY_METHODS: Final = frozenset({"none", "wol", "ipmi", "ups_delay", "auto"})
 
-# 健康管理与自动测试常量
+# Health management and automated test constants
 ALLOWED_MAINTENANCE_CATEGORIES: Final = frozenset(
     {"battery_replacement", "self_test", "health_degradation", "inspection", "firmware", "other"}
 )
@@ -154,7 +155,7 @@ INSTCMD_TO_TEST_TYPE: Final = MappingProxyType({v: k for k, v in TEST_TYPE_TO_IN
 ALLOWED_TEST_TYPES: Final = frozenset(TEST_TYPE_TO_INSTCMD.keys())
 ALLOWED_TEST_STATES: Final = frozenset({"running", "passed", "failed", "skipped", "cancelled"})
 
-# 敏感字段名集合（用于日志/审计/响应脱敏）
+# Sensitive field names (redacted from logs, audits, and responses)
 SENSITIVE_SECRET_KEYS: Final = frozenset(
     {
         "community",

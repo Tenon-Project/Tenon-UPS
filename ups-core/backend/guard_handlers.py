@@ -1,8 +1,9 @@
-"""UPS 控制与保护动作的 Guard 执行器。
+"""Guard executors for UPS control and protection actions.
 
-审批通过后由 Guard outbox 调用：手动控制直接推进命令 worker，保护动作把
-待执行动作置为 scheduled 交给策略引擎。长任务返回 accepted，最终状态由
-worker / 策略引擎通过 ``guard.report_result`` 回报。
+Invoked by the Guard outbox once an approval passes: manual control advances the
+command worker directly, while protection actions move the pending action to
+``scheduled`` and hand it to the policy engine. Long-running tasks return ``accepted``;
+the final state is reported by the worker / policy engine through ``guard.report_result``.
 """
 from __future__ import annotations
 

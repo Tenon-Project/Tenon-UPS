@@ -21,6 +21,7 @@ class FakeNodeRuntimePort:
     """模拟 `NodePluginRuntimePort` 全方法，记录并校验路径/权限/服务/进程调用。"""
 
     def __init__(self, root: Path) -> None:
+        """以临时目录为根初始化各作用域的记录容器与默认枚举载荷。"""
         self.root = root
         self.json_store: dict[tuple[str, str, str], Any] = {}
         self.text_store: dict[tuple[str, str, str], tuple[str, int]] = {}
@@ -43,27 +44,33 @@ class FakeNodeRuntimePort:
         }
 
     def ensure_directory(self, scope: str, resource_id: str, relative_path: str = "") -> str:
+        """创建目录并返回路径字符串。"""
         path = self.root / scope / resource_id / relative_path
         path.mkdir(parents=True, exist_ok=True)
         return str(path)
 
     def resolve_path(self, scope: str, resource_id: str, relative_path: str = "") -> str:
+        """返回作用域内相对路径的绝对路径解析结果。"""
         rel = "" if relative_path in {"", "."} else relative_path
         return str((self.root / scope / resource_id / rel).resolve())
 
     def exists(self, scope: str, resource_id: str, relative_path: str = "") -> bool:
+        """判断三元组是否已登记（存在集合或 JSON/文本存储）。"""
         key = (scope, resource_id, relative_path)
         return key in self.existing or key in self.json_store or key in self.text_store
 
     def read_json(self, scope: str, resource_id: str, relative_path: str) -> Any:
+        """读取已存储的 JSON 数据。"""
         return self.json_store[(scope, resource_id, relative_path)]
 
     def write_json(self, scope: str, resource_id: str, relative_path: str, payload: Any) -> None:
+        """深拷贝存储 JSON 数据并登记存在标记。"""
         key = (scope, resource_id, relative_path)
         self.json_store[key] = json.loads(json.dumps(payload))
         self.existing.add(key)
 
     def read_text(self, scope: str, resource_id: str, relative_path: str) -> str:
+        """读取已存储的文本内容与权限元组中的文本部分。"""
         return self.text_store[(scope, resource_id, relative_path)][0]
 
     def write_text(
@@ -75,16 +82,19 @@ class FakeNodeRuntimePort:
         *,
         mode: int = 0o640,
     ) -> None:
+        """存储文本与权限模式并登记存在标记。"""
         key = (scope, resource_id, relative_path)
         self.text_store[key] = (content, mode)
         self.existing.add(key)
 
     async def download(self, **kwargs) -> dict[str, Any]:
+        """记录下载请求并返回含 sha256 的成功占位结果。"""
         self.downloaded.append(dict(kwargs))
         self.existing.add((kwargs["scope"], kwargs["resource_id"], kwargs["relative_path"]))
         return {"ok": True, "sha256": kwargs["sha256"]}
 
     def extract_tar(self, **kwargs) -> None:
+        """记录解压请求并模拟写入运行时清单与标准二进制。"""
         self.extracted.append(dict(kwargs))
         target_scope = kwargs["target_scope"]
         target_id = kwargs["target_id"]
@@ -110,37 +120,45 @@ class FakeNodeRuntimePort:
             self.existing.add((target_scope, target_id, rel))
 
     async def enumerate_devices(self) -> dict[str, Any]:
+        """返回预置的设备枚举载荷副本。"""
         return dict(self.enumerated_payload)
 
     async def grant_device_access(self, **kwargs) -> dict[str, Any]:
+        """记录设备授权请求并返回带 rule_id 的授权条目。"""
         rule_id = f"rule-{len(self.grants) + 1}"
         entry = {"rule_id": rule_id, **kwargs}
         self.grants.append(entry)
         return entry
 
     async def revoke_device_access(self, rule_id: str) -> None:
+        """记录被撤销的设备授权规则 id。"""
         self.revoked.append(rule_id)
 
     async def start_managed_service(self, **kwargs) -> dict[str, Any]:
+        """记录托管服务启动参数并返回 running 状态。"""
         svc_id = kwargs["service_id"]
         self.services[svc_id] = dict(kwargs)
         return {"service_id": svc_id, "status": "running"}
 
     async def stop_managed_service(self, service_id: str) -> None:
+        """记录停止的服务并移除其启动参数。"""
         self.stopped_services.append(service_id)
         self.services.pop(service_id, None)
 
     async def run_process(self, **kwargs) -> dict[str, Any]:
+        """记录进程调用；可注入 responder 定制结果，默认返回成功。"""
         self.process_calls.append(dict(kwargs))
         if self.process_responder is not None:
             return self.process_responder(kwargs)
         return {"pid": 4321, "exit_code": 0, "timed_out": False, "stdout": ""}
 
     async def shutdown_system(self, **kwargs) -> dict[str, Any]:
+        """记录系统关机请求；有延时时返回 scheduled，否则 completed。"""
         self.shutdown_calls.append(dict(kwargs))
         return {"ok": True, "status": "scheduled" if kwargs.get("delay_seconds") else "completed", **kwargs}
 
     async def cancel_system_shutdown(self, **kwargs) -> dict[str, Any]:
+        """记录取消关机请求并返回取消成功。"""
         self.cancel_shutdown_calls.append(dict(kwargs))
         return {"cancelled": True, **kwargs}
 
@@ -149,13 +167,16 @@ class FakeNodeWs:
     """记录节点 plugin.send_to_server 上行遥测帧。"""
 
     def __init__(self) -> None:
+        """初始化上行帧记录列表。"""
         self.sent: list[dict[str, Any]] = []
 
     async def websocket_send_json(self, frame: dict[str, Any]) -> None:
+        """记录一帧上行 JSON 消息。"""
         self.sent.append(frame)
 
 
 def _load_node_plugin(tmp_path: Path):
+    """加载 node/handler.py 并注入 FakeNodeRuntimePort 与 FakeNodeWs。"""
     if str(NODE_ROOT) not in sys.path:
         sys.path.insert(0, str(NODE_ROOT))
     spec = importlib.util.spec_from_file_location(
@@ -174,6 +195,7 @@ def _load_node_plugin(tmp_path: Path):
 
 
 def test_node_deploy_runtime_discover_apply_config_snapshot_instcmd_and_policy(tmp_path: Path) -> None:
+    """验证节点侧部署、发现、配置应用、增量快照、即时指令与策略单调版本的完整链路。"""
     plugin, runtime, ws = _load_node_plugin(tmp_path)
 
     # 1. deploy_runtime 校验未知字段拒绝 + 正常下载解压校验
@@ -326,6 +348,7 @@ def test_node_deploy_runtime_discover_apply_config_snapshot_instcmd_and_policy(t
 
 
 def test_node_probe_capabilities_and_sandbox_validation(tmp_path: Path) -> None:
+    """验证 handler 源码通过 NodePluginSandbox 校验，且能力探测拒绝非法入参并正确回报。"""
     if str(NODE_ROOT) not in sys.path:
         sys.path.insert(0, str(NODE_ROOT))
     from utils.plugin_manager import NodePluginSandbox

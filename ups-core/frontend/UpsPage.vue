@@ -195,7 +195,8 @@
           <tbody>
             <tr v-if="!devices.length">
               <td colspan="11" class="text-center py-8 text-medium-emphasis">
-                暂无 UPS 设备，请点击右上角「添加 UPS」接入设备
+                <StateIllustration :name="hasDeviceFilters ? 'no-search-results' : 'no-ups'" :width="116" />
+                {{ hasDeviceFilters ? tr('common.feedback.noRelatedData', '没有匹配的 UPS 设备') : '暂无 UPS 设备，请点击右上角「添加 UPS」接入设备' }}
               </td>
             </tr>
             <tr
@@ -851,7 +852,7 @@
 </template>
 
 <script>
-import { PluginChart, buildLineOption } from '@tenon/plugin-ui'
+import { StateIllustration, PluginChart, buildLineOption } from '@tenon/plugin-ui'
 import { formatBrowserDateTime } from './datetime.ts'
 import UpsPolicyView from './UpsPolicyView.vue'
 import UpsTopologyView from './UpsTopologyView.vue'
@@ -860,7 +861,7 @@ import UpsRecoveryView from './UpsRecoveryView.vue'
 
 export default {
   name: 'UpsPage',
-  components: { PluginChart, UpsTopologyView, UpsPolicyView, UpsHealthPanel, UpsRecoveryView },
+  components: { StateIllustration, PluginChart, UpsTopologyView, UpsPolicyView, UpsHealthPanel, UpsRecoveryView },
   inject: {
     httpClient: { default: null },
     pluginFrontendHost: { default: null },
@@ -926,6 +927,9 @@ export default {
     },
     canControl() {
       return Boolean(this.pluginFrontendHost?.hasPermission?.('plugin.ups-core.control'))
+    },
+    hasDeviceFilters() {
+      return Boolean(this.filters.keyword?.trim() || this.filters.status || this.filters.accessMode)
     },
     statusFilterOptions() {
       return [

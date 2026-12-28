@@ -39,6 +39,7 @@ compute_health_score = status_parser.compute_health_score
 def test_parse_ups_status_flags_and_preserves_raw(
     raw: str, expected_summary: str, expected_source: str
 ) -> None:
+    """校验各类 ups.status 组合映射到正确的汇总状态与电源来源，且原始串被保留。"""
     parsed = parse_ups_status(raw)
     assert parsed.raw_status == raw
     assert parsed.summary_status == expected_summary
@@ -46,6 +47,7 @@ def test_parse_ups_status_flags_and_preserves_raw(
 
 
 def test_parse_ups_status_preserves_unknown_flags() -> None:
+    """校验未知标志被单独记录而非丢弃，且不影响已知标志的汇总判定。"""
     parsed = parse_ups_status("OL CHRG CUSTOMFLAG")
     assert parsed.flags == ("OL", "CHRG", "CUSTOMFLAG")
     assert parsed.unknown_flags == ("CUSTOMFLAG",)
@@ -60,6 +62,7 @@ def test_parse_ups_status_preserves_unknown_flags() -> None:
     ("invalid", "stale"),
 ])
 def test_connection_validity_accepts_repository_timestamp(value, expected) -> None:
+    """校验连接有效性判定能接受多种时间戳写法，超时或非法值判为 stale。"""
     assert evaluate_connection_validity(
         current_state="connected", last_seen_at=value, poll_interval=10,
         now=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc),
@@ -67,6 +70,7 @@ def test_connection_validity_accepts_repository_timestamp(value, expected) -> No
 
 
 def test_connection_validity_rules() -> None:
+    """校验连接有效性的四条判定规则：轮询超时、时限内、DATA-STALE 标志与通信失败。"""
     now = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
     # 超过 3 * 10 = 30s -> stale
     assert (
@@ -113,6 +117,7 @@ def test_connection_validity_rules() -> None:
 
 
 def test_health_score_penalizes_battery_load_temp_and_stale() -> None:
+    """校验健康分在理想工况下为满分，在低电量高负载高温且连接失效时显著下降。"""
     healthy = parse_ups_status("OL")
     assert compute_health_score(parsed=healthy, connection_state="connected", battery_charge=100, ups_load=30, ups_temperature=28) == 100
 

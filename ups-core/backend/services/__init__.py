@@ -1,1 +1,1 @@
-"""UPS Core 业务服务包。"""
+"""UPS Core business services package."""

@@ -1,3 +1,8 @@
+"""UPS 健康域 HTTP 路由：健康评估、电池档案、维护事项与自检管理。
+
+所有路由仅做参数校验、权限声明与领域服务转发，业务逻辑位于
+health_service 与 testing_service。
+"""
 from __future__ import annotations
 
 from src.plugin_sdk import PluginContext
@@ -29,26 +34,41 @@ from .services.testing_service import (
 
 @plugin.audit_action(AUDIT_BATTERY_RECORD_CHANGE, description="变更 UPS 电池档案")
 def _audit_battery_record() -> None:
+    """声明电池档案变更类审计动作，具体审计记录由审计框架落盘。"""
     return None
 
 
 @plugin.audit_action(AUDIT_MAINTENANCE_CHANGE, description="变更 UPS 维护事项")
 def _audit_maintenance() -> None:
+    """声明维护事项变更类审计动作，具体审计记录由审计框架落盘。"""
     return None
 
 
 @plugin.audit_action(AUDIT_TEST_RUN, description="执行 UPS 设备自检")
 def _audit_test_run() -> None:
+    """声明设备自检类审计动作，具体审计记录由审计框架落盘。"""
     return None
 
 
 @plugin.audit_action(AUDIT_TEST_SCHEDULE_UPDATE, description="变更 UPS 自检计划")
 def _audit_test_schedule() -> None:
+    """声明自检计划变更类审计动作，具体审计记录由审计框架落盘。"""
     return None
 
 
 @plugin.route("devices/<str:ups_id>/health", methods=["GET"], required_permission=PERM_VIEW)
 def route_health(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """查询指定 UPS 的当前健康评估结果。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含健康评估结果的成功响应，或统一格式的错误响应。
+    """
     try:
         result = evaluate_ups_health(ctx, validate_ups_id_param(ups_id), sync_device=False)
     except (ValidationInputError, UpsNotFoundError) as exc:
@@ -58,6 +78,17 @@ def route_health(ctx: PluginContext, request: object, ups_id: str, **_kwargs: ob
 
 @plugin.route("devices/<str:ups_id>/batteries", methods=["GET"], required_permission=PERM_VIEW)
 def route_batteries(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """列出指定 UPS 的电池更换档案记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含电池档案列表的成功响应，或统一格式的错误响应。
+    """
     try:
         result = list_battery_records(ctx, validate_ups_id_param(ups_id))
     except (ValidationInputError, UpsNotFoundError) as exc:
@@ -67,6 +98,18 @@ def route_batteries(ctx: PluginContext, request: object, ups_id: str, **_kwargs:
 
 @plugin.route("devices/<str:ups_id>/batteries", methods=["POST"], required_permission=PERM_OPERATE)
 def route_battery_create(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """为指定 UPS 新建电池档案记录，支持幂等键去重。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含 JSON 请求体与幂等键头。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        新建成功返回 201 与记录详情；幂等命中返回 200；
+        校验或权限失败返回统一格式错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -83,6 +126,17 @@ def route_battery_create(ctx: PluginContext, request: object, ups_id: str, **_kw
 
 @plugin.route("batteries/<str:record_id>", methods=["PUT"], required_permission=PERM_OPERATE)
 def route_battery_update(ctx: PluginContext, request: object, record_id: str, **_kwargs: object) -> object:
+    """更新指定电池档案记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含 JSON 请求体。
+        record_id: 电池档案记录标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        更新成功后的记录详情，或统一格式的错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -98,6 +152,17 @@ def route_battery_update(ctx: PluginContext, request: object, record_id: str, **
 
 @plugin.route("devices/<str:ups_id>/maintenance", methods=["GET"], required_permission=PERM_VIEW)
 def route_maintenance(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """按查询条件列出指定 UPS 的维护事项。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含分页与筛选查询参数。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含维护事项列表的成功响应，或统一格式的错误响应。
+    """
     try:
         result = list_maintenance_items(ctx, validate_ups_id_param(ups_id), parse_list_maintenance_query(RequestLoadQuery(request)))
     except (ValidationInputError, UpsNotFoundError) as exc:
@@ -107,6 +172,17 @@ def route_maintenance(ctx: PluginContext, request: object, ups_id: str, **_kwarg
 
 @plugin.route("batteries/<str:record_id>", methods=["DELETE"], required_permission=PERM_OPERATE)
 def route_battery_delete(ctx: PluginContext, request: object, record_id: str, **_kwargs: object) -> object:
+    """删除指定电池档案记录，需携带期望版本号以防并发覆盖。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含期望版本号。
+        record_id: 电池档案记录标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        删除成功的空数据响应，或统一格式的错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -122,6 +198,17 @@ def route_battery_delete(ctx: PluginContext, request: object, record_id: str, **
 
 @plugin.route("maintenance/<str:item_id>", methods=["DELETE"], required_permission=PERM_OPERATE)
 def route_maintenance_delete(ctx: PluginContext, request: object, item_id: str, **_kwargs: object) -> object:
+    """删除指定维护事项，需携带期望版本号以防并发覆盖。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含期望版本号。
+        item_id: 维护事项标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        删除成功的空数据响应，或统一格式的错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -137,6 +224,18 @@ def route_maintenance_delete(ctx: PluginContext, request: object, item_id: str, 
 
 @plugin.route("devices/<str:ups_id>/maintenance", methods=["POST"], required_permission=PERM_OPERATE)
 def route_maintenance_create(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """为指定 UPS 新建维护事项，支持幂等键去重。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含 JSON 请求体与幂等键头。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        新建成功返回 201 与事项详情；幂等命中返回 200；
+        校验或权限失败返回统一格式错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -153,6 +252,17 @@ def route_maintenance_create(ctx: PluginContext, request: object, ups_id: str, *
 
 @plugin.route("maintenance/<str:item_id>", methods=["PUT"], required_permission=PERM_OPERATE)
 def route_maintenance_update(ctx: PluginContext, request: object, item_id: str, **_kwargs: object) -> object:
+    """更新指定维护事项。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含 JSON 请求体。
+        item_id: 维护事项标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        更新成功后的事项详情，或统一格式的错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -168,6 +278,17 @@ def route_maintenance_update(ctx: PluginContext, request: object, item_id: str, 
 
 @plugin.route("devices/<str:ups_id>/tests/precheck", methods=["GET"], required_permission=PERM_CONTROL)
 def route_test_precheck(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """执行自检前置检查，评估当前是否满足启动自检的条件。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含自检类型与阈值查询参数。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含前置检查结论的成功响应，或统一格式的错误响应。
+    """
     try:
         query = parse_test_precheck_query(RequestLoadQuery(request))
         result = evaluate_test_precheck(ctx, validate_ups_id_param(ups_id), StartTestInput(test_type=query.test_type, confirm_single_path=query.confirm_single_path, min_battery_charge=query.min_battery_charge, max_ups_load=query.max_ups_load))
@@ -178,6 +299,17 @@ def route_test_precheck(ctx: PluginContext, request: object, ups_id: str, **_kwa
 
 @plugin.route("devices/<str:ups_id>/tests", methods=["GET"], required_permission=PERM_VIEW)
 def route_tests(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """列出指定 UPS 的历史自检运行记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含分页与筛选查询参数。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含自检记录列表的成功响应，或统一格式的错误响应。
+    """
     try:
         result = list_test_runs(ctx, validate_ups_id_param(ups_id), parse_list_tests_query(RequestLoadQuery(request)))
     except (ValidationInputError, UpsNotFoundError) as exc:
@@ -187,6 +319,18 @@ def route_tests(ctx: PluginContext, request: object, ups_id: str, **_kwargs: obj
 
 @plugin.route("devices/<str:ups_id>/tests", methods=["POST"], required_permission=PERM_CONTROL)
 def route_test_start(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """异步启动一次 UPS 设备自检，返回 202 受理响应。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含自检参数与幂等键头。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        受理成功返回 202 与运行标识；自检条件不满足返回对应错误码；
+        其他校验或权限失败返回统一格式错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -205,6 +349,17 @@ def route_test_start(ctx: PluginContext, request: object, ups_id: str, **_kwargs
 
 @plugin.route("devices/<str:ups_id>/test-schedule", methods=["GET"], required_permission=PERM_VIEW)
 def route_test_schedule(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """查询指定 UPS 的自检计划配置。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        包含自检计划的成功响应，或统一格式的错误响应。
+    """
     try:
         result = get_test_schedule(ctx, validate_ups_id_param(ups_id))
     except (ValidationInputError, UpsNotFoundError) as exc:
@@ -214,6 +369,17 @@ def route_test_schedule(ctx: PluginContext, request: object, ups_id: str, **_kwa
 
 @plugin.route("devices/<str:ups_id>/test-schedule", methods=["PUT"], required_permission=PERM_CONTROL)
 def route_test_schedule_update(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """保存（新增或覆盖）指定 UPS 的自检计划配置。
+
+    Args:
+        ctx: 插件请求上下文。
+        request: 原始 HTTP 请求对象，含 JSON 请求体。
+        ups_id: UPS 设备标识。
+        _kwargs: 路由框架透传的多余关键字参数。
+
+    Returns:
+        保存成功后的自检计划详情，或统一格式的错误响应。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)

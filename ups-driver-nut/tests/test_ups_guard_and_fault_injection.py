@@ -29,6 +29,7 @@ GUARD_SCRIPT = PLUGIN_DIR / "guard" / "ups_guard.py"
 
 
 def _load_guard_module():
+    """按文件路径加载 guard/ups_guard.py 离线守护脚本模块。"""
     spec = importlib.util.spec_from_file_location("ups_guard_mod", GUARD_SCRIPT)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -37,6 +38,7 @@ def _load_guard_module():
 
 
 def _load_node_plugin(tmp_path: Path):
+    """加载 node/handler.py 插件实例并注入 FakeNodeRuntimePort 与 FakeNodeWs 测试双。"""
     helpers = load_nut_test_module("test_node_bundle_handler")
 
     if str(NODE_ROOT) not in sys.path:
@@ -57,6 +59,7 @@ def _load_node_plugin(tmp_path: Path):
 
 
 def test_offline_trigger_is_bound_to_its_ups_scope() -> None:
+    """验证离线触发条件严格绑定到策略声明的 UPS 作用域，未声明的 UPS 不触发。"""
     guard = _load_guard_module()
     action = {"ups_ids": ["ups-a"], "trigger_kind": "on_battery"}
     assert guard._matches_offline_trigger(action, {"ups.status": "OB LB"}, "ups-b") is False
@@ -65,6 +68,7 @@ def test_offline_trigger_is_bound_to_its_ups_scope() -> None:
 
 
 def test_vm_command_never_invokes_node_shutdown(tmp_path, monkeypatch):
+    """验证 stop-vms 命令只停止虚拟机，绝不调用节点关机命令。"""
     guard = _load_guard_module()
     calls = []
     monkeypatch.setattr(guard, "_stop_vms_with_virsh", lambda **kwargs: calls.append(kwargs) or {"state": "succeeded", "action_kind": "stop_vms"})
@@ -76,6 +80,7 @@ def test_vm_command_never_invokes_node_shutdown(tmp_path, monkeypatch):
 
 
 def test_vm_shutdown_requires_final_confirmation(tmp_path, monkeypatch):
+    """验证停机流程绝不执行 virsh destroy，关机后复核仍在线时标记 vm_shutdown_unconfirmed。"""
     guard = _load_guard_module()
     virsh = tmp_path / "virsh"
     virsh.touch()
@@ -92,6 +97,7 @@ def test_vm_shutdown_requires_final_confirmation(tmp_path, monkeypatch):
 
 
 def test_wake_node_is_idempotent_and_rejects_unknown_fields(tmp_path):
+    """验证同一 recovery_id 的 WOL 唤醒幂等只发一次，且未声明字段被拒绝。"""
     plugin, runtime, _ws = _load_node_plugin(tmp_path)
     calls = []
 
@@ -112,6 +118,7 @@ class _MockUpsdServer:
     """线程化 NUT upsd 协议模拟端点（通过 socketpair 承载真实 NUT LIST VAR 线协议）。"""
 
     def __init__(self, vars_by_ups: dict[str, dict[str, str]], guard_mod: Any, *, real_socket: bool = False) -> None:
+        """初始化按 UPS 名映射的变量表、监听端口与服务线程容器。"""
         self.vars_by_ups = vars_by_ups
         self._guard_mod = guard_mod
         self.port = 13493
@@ -122,6 +129,7 @@ class _MockUpsdServer:
         self._stop = threading.Event()
 
     def _serve_sock(self, srv_sock: socket.socket) -> None:
+        """按 NUT LIST VAR 线协议逐行应答，未知 UPS 回 ERR UNKNOWN-UPS。"""
         with srv_sock:
             rfile = srv_sock.makefile("rb")
             wfile = srv_sock.makefile("wb")
@@ -147,6 +155,7 @@ class _MockUpsdServer:
                     wfile.flush()
 
     def _connect(self, address: tuple[str, int], timeout: float = 3.0) -> socket.socket:
+        """以 socketpair 客户端替身接入后台服务线程，模拟 upsd 连接。"""
         _ = (address, timeout)
         cli_sock, srv_sock = socket.socketpair()
         t = threading.Thread(target=self._serve_sock, args=(srv_sock,), daemon=True)
@@ -155,6 +164,7 @@ class _MockUpsdServer:
         return cli_sock
 
     def __enter__(self) -> "_MockUpsdServer":
+        """进入上下文：真实回环模式启动监听，否则替换 socket.create_connection。"""
         if self._real_socket:
             listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             listener.bind(("127.0.0.1", 0))
@@ -185,6 +195,7 @@ class _MockUpsdServer:
         return self
 
     def __exit__(self, *_args: object) -> None:
+        """退出上下文：停止监听、还原 create_connection 并等待服务线程结束。"""
         self._stop.set()
         if self._listener is not None:
             self._listener.close()
@@ -207,6 +218,7 @@ def _write_signed_policy(
     stop_vms: bool = True,
     shutdown_node: bool = True,
 ) -> Path:
+    """生成 HMAC-SHA256 签名的离线保护策略文档并落盘，返回策略文件路径。"""
     state_dir.mkdir(parents=True, exist_ok=True)
     rules = {
         "node_uuid": "node-11111111",
@@ -258,6 +270,7 @@ def _write_signed_policy(
 
 
 def _make_mock_script(path: Path, body: str) -> Path:
+    """写出带 shebang 的可执行 mock 脚本并返回路径。"""
     path.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body, encoding="utf-8")
     os.chmod(path, 0o755)
     return path
@@ -782,6 +795,7 @@ def test_node_bundle_signed_policy_managed_services_cancel_and_offline_report(tm
 
 
 def test_missing_guard_does_not_report_protection_started(tmp_path: Path, nut_env) -> None:
+    """验证缺少已验证离线保护程序时节点与宿主均拒绝启动保护服务。"""
     plugin, runtime, _ws = _load_node_plugin(tmp_path)
     payload = {"policy_id": "no-guard", "policy_version": 1, "rules": {}, "issued_at": int(time.time()) - 1, "expires_at": int(time.time()) + 3600, "nonce": "no-guard"}
     signature = hmac.new(b"no-guard-key", json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(), hashlib.sha256).hexdigest()
@@ -796,6 +810,7 @@ def test_missing_guard_does_not_report_protection_started(tmp_path: Path, nut_en
 
 
 def test_host_scanner_limits_serial_ports_and_reads_ini(nut_env, monkeypatch):
+    """验证宿主扫描器串口白名单限制、nut-scanner 参数组装与 ini 端口读取。"""
     manager = load_nut_module("host_runtime").HostNutRuntimeManager(nut_env.ctx)
     monkeypatch.setattr(manager, "resolve_runtime", lambda **kw: ("2.8.5", "x86_64", {}))
     monkeypatch.setattr(nut_env.ctx.storage, "exists", lambda name: True, raising=False)
@@ -817,6 +832,7 @@ def test_host_scanner_limits_serial_ports_and_reads_ini(nut_env, monkeypatch):
 
 
 def test_serial_probe_requires_real_response(nut_env, monkeypatch):
+    """验证串口探测要求驱动真实响应，失败或端口被占用时返回空结果。"""
     manager = load_nut_module("host_runtime").HostNutRuntimeManager(nut_env.ctx)
     monkeypatch.setattr(manager, "resolve_runtime", lambda **kw: ("2.8.5", "x86_64", {}))
     monkeypatch.setattr(nut_env.ctx.storage, "exists", lambda name: True, raising=False)

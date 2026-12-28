@@ -1,4 +1,4 @@
-"""UPS Core HTTP API 路由、审计动作与前端组件声明。"""
+"""UPS Core HTTP API routes, audit actions, and frontend component declarations."""
 from __future__ import annotations
 
 from collections.abc import Mapping

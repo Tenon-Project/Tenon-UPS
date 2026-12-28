@@ -48,6 +48,14 @@ from .telemetry_service import extract_numeric_var, get_live_state_from_cache, u
 
 
 def _iso_or_none(value: object) -> str | None:
+    """把日期时间或任意字段值归一为 ISO 字符串，空值返回 None。
+
+    Args:
+        value: 原始字段值。
+
+    Returns:
+        字符串形式的值；None 或空串时返回 None。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -58,6 +66,14 @@ def _iso_or_none(value: object) -> str | None:
 
 
 def _parse_dt(value: object) -> datetime | None:
+    """把多种形态的时间字段解析为带 UTC 时区的 datetime。
+
+    Args:
+        value: 原始字段值，可为 datetime、date 或 ISO 字符串。
+
+    Returns:
+        带时区的 datetime；无法解析时返回 None。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -77,6 +93,14 @@ def _parse_dt(value: object) -> datetime | None:
 
 
 def _parse_date_only(value: object) -> date | None:
+    """把多种形态的字段解析为纯日期，丢弃时间部分。
+
+    Args:
+        value: 原始字段值，可为 datetime、date 或 ISO 日期字符串。
+
+    Returns:
+        date 对象；无法解析时返回 None。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -95,6 +119,15 @@ def _parse_date_only(value: object) -> date | None:
 
 
 def _load_json(raw: object, default: object) -> object:
+    """把可能是 JSON 字符串或已解析对象的字段安全转为对象，失败回退默认值。
+
+    Args:
+        raw: 原始字段值。
+        default: 解析失败或类型不符时返回的默认值。
+
+    Returns:
+        解析后的字典或列表对象，或 default。
+    """
     if isinstance(raw, (dict, list)):
         return raw
     if isinstance(raw, str) and raw.strip():
@@ -106,6 +139,18 @@ def _load_json(raw: object, default: object) -> object:
 
 
 def _read_setting_int(ctx: PluginContext, key: str, default: int, *, minimum: int = 1, maximum: int = 3650) -> int:
+    """读取整型系统设置项并夹逼到指定区间，缺失或异常时回退默认值。
+
+    Args:
+        ctx: 插件请求上下文。
+        key: 设置项键名。
+        default: 默认值。
+        minimum: 允许的最小值。
+        maximum: 允许的最大值。
+
+    Returns:
+        夹逼后的设置值或默认值。
+    """
     try:
         raw = ctx.settings.get(key)
         if raw is not None:
@@ -116,6 +161,14 @@ def _read_setting_int(ctx: PluginContext, key: str, default: int, *, minimum: in
 
 
 def _grade_for_score(score: int) -> str:
+    """把健康分映射为 A/B/C/D 四档评级。
+
+    Args:
+        score: 0..100 的健康分。
+
+    Returns:
+        评级字母，90 分以上为 A，75 分以上为 B，60 分以上为 C，其余为 D。
+    """
     if score >= 90:
         return "A"
     if score >= 75:
@@ -126,7 +179,14 @@ def _grade_for_score(score: int) -> str:
 
 
 def serialize_battery_record(rec: RecordDTO) -> dict[str, object]:
-    """序列化 `BatteryRecord` 为接口响应结构。"""
+    """把电池档案记录序列化为接口响应结构。
+
+    Args:
+        rec: BatteryRecord 记录 DTO。
+
+    Returns:
+        可序列化字典。
+    """
     f = rec.fields
     return {
         "id": str(rec.key.id),
@@ -144,7 +204,14 @@ def serialize_battery_record(rec: RecordDTO) -> dict[str, object]:
 
 
 def serialize_maintenance_item(rec: RecordDTO) -> dict[str, object]:
-    """序列化 `MaintenanceItem` 为接口响应结构。"""
+    """把维护事项记录序列化为接口响应结构。
+
+    Args:
+        rec: MaintenanceItem 记录 DTO。
+
+    Returns:
+        可序列化字典。
+    """
     f = rec.fields
     return {
         "id": str(rec.key.id),
@@ -163,6 +230,16 @@ def serialize_maintenance_item(rec: RecordDTO) -> dict[str, object]:
 
 
 def _serialize_test_run_brief(rec: RecordDTO) -> dict[str, object]:
+    """把自检运行记录序列化为健康面板所需的精简视图。
+
+    结果摘要若为 JSON 对象则同时给出结构化明细，便于前端展开。
+
+    Args:
+        rec: TestRun 记录 DTO。
+
+    Returns:
+        可序列化字典。
+    """
     f = rec.fields
     summary_text = str(f.get("result_summary") or "")
     summary_obj = _load_json(summary_text, None)
@@ -186,7 +263,19 @@ def _compute_runtime_trend_ratio(
     *,
     now_dt: datetime,
 ) -> float | None:
-    """对比近 30 天前期 (-30d..-15d) 与近期 (-15d..now) 同等负载区间下的平均续航比。"""
+    """对比近 30 天前期与近期在同等负载区间下的平均电池续航比。
+
+    优先按 10% 负载分箱匹配可比区间；无重叠分箱时回退到 ±15% 负载差的
+    最近邻匹配。时序查询失败或样本不足时返回 None。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        now_dt: 判定基准时间。
+
+    Returns:
+        近期相对前期的续航比值（保留 3 位小数）；不可比时返回 None。
+    """
     start_dt = now_dt - timedelta(days=30)
     midpoint_ts_ms = int((now_dt - timedelta(days=15)).timestamp() * 1000)
     time_range = TelemetryTimeRange(
@@ -270,7 +359,16 @@ def _count_discharge_events(
     *,
     now_dt: datetime,
 ) -> tuple[int, int]:
-    """统计近 30 天与近 90 天内 `on_battery` 放电事件次数。"""
+    """统计近 30 天与近 90 天内的电池放电（on_battery）事件次数。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        now_dt: 判定基准时间。
+
+    Returns:
+        二元组，分别为近 30 天与近 90 天的放电事件次数。
+    """
     cutoff_90 = now_dt - timedelta(days=90)
     cutoff_30 = now_dt - timedelta(days=30)
     page = read_all(ctx.data.repository("UpsEvent"),
@@ -297,6 +395,15 @@ def _count_discharge_events(
 
 
 def _battery_age_months(record: dict[str, object] | None, *, ref_date: date) -> float | None:
+    """按电池安装日期推算已使用月数，按平均月长 30.4375 天折算。
+
+    Args:
+        record: 电池档案字典，需含 installed_at。
+        ref_date: 计算基准日期。
+
+    Returns:
+        已使用月数；档案缺失或安装日期无效时返回 None。
+    """
     if not record:
         return None
     installed = _parse_date_only(record.get("installed_at"))
@@ -313,7 +420,24 @@ def evaluate_ups_health(
     sync_device: bool = True,
     now: datetime | None = None,
 ) -> dict[str, object]:
-    """综合 6 个维度计算 UPS 0..100 健康分、评级与结构化扣分原因列表。"""
+    """综合六个维度累加扣分，计算 UPS 的 0..100 健康分、评级与扣分原因列表。
+
+    六个维度为：电池已用寿命占额定寿命比例、同等负载下的近 30 天续航衰减趋势、
+    最近一次自检结果、RB 需换电池标志、温度与电池电压及档案健康度、近 30/90 天
+    放电次数。此外按通信失联、数据过期、低电量、过载、强制关机做运行态补充扣分。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        sync_device: 是否把健康分写回设备记录并刷新实时缓存。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        含健康分、评级、扣分原因列表与各维度明细的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
@@ -568,7 +692,18 @@ def evaluate_ups_health(
 
 
 def list_battery_records(ctx: PluginContext, ups_id: str) -> dict[str, object]:
-    """查询指定 UPS 的电池档案列表。"""
+    """查询指定 UPS 的电池档案列表，按创建时间倒序返回。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     if ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id)) is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
     page = ctx.data.repository("BatteryRecord").list(
@@ -591,7 +726,21 @@ def create_battery_record(
     data: BatteryRecordCreateInput,
     idempotency_key: str,
 ) -> tuple[dict[str, object], bool]:
-    """登记 UPS 电池安装或健康档案，并刷新健康分。"""
+    """登记 UPS 电池安装或健康档案，新建成功后刷新健康分并写审计。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        ups_id: UPS 设备标识。
+        data: 电池档案参数，含型号、安装日期、额定寿命与健康度。
+        idempotency_key: 客户端幂等键，为空时自动生成。
+
+    Returns:
+        二元组，分别为档案视图与是否为本次新建。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     if ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id)) is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
     idem_key = (idempotency_key or uuid4().hex).strip()
@@ -625,7 +774,23 @@ def update_battery_record(
     record_id: str,
     data: BatteryRecordUpdateInput,
 ) -> dict[str, object]:
-    """CAS 更新电池档案并刷新健康分。"""
+    """按 CAS 版本号更新电池档案，并重新计算设备健康分。
+
+    仅提交实际发生变化的字段。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        record_id: 电池档案标识。
+        data: 档案更新参数，含期望版本号。
+
+    Returns:
+        更新后的档案视图字典。
+
+    Raises:
+        UpsNotFoundError: 档案不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("BatteryRecord").get(key=RecordKey(record_id))
     if existing is None:
         raise UpsNotFoundError(f"电池档案不存在: {record_id}")
@@ -670,7 +835,18 @@ def delete_battery_record(
     record_id: str,
     expected_version: int | None = None,
 ) -> None:
-    """删除电池档案（支持 CAS version）并刷新健康分。"""
+    """删除电池档案并重新计算设备健康分。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        record_id: 电池档案标识。
+        expected_version: 期望版本号，为 None 时按当前版本删除。
+
+    Raises:
+        UpsNotFoundError: 档案不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("BatteryRecord").get(key=RecordKey(record_id))
     if existing is None:
         raise UpsNotFoundError(f"电池档案不存在: {record_id}")
@@ -701,7 +877,19 @@ def list_maintenance_items(
     ups_id: str,
     filters: MaintenanceListFilter,
 ) -> dict[str, object]:
-    """查询指定 UPS 的维护事项列表。"""
+    """分页查询指定 UPS 的维护事项列表，可按状态筛选。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        filters: 列表筛选条件，含状态、页码与页大小。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     if ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id)) is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
     q_filters: list[DataFilter] = [DataFilter("ups_id", "eq", ups_id)]
@@ -729,7 +917,21 @@ def create_maintenance_item(
     data: MaintenanceCreateInput,
     idempotency_key: str,
 ) -> tuple[dict[str, object], bool]:
-    """创建 UPS 维护事项（支持幂等去重）。"""
+    """创建 UPS 维护事项，支持幂等去重；状态为已完成时自动记录完成时间。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        ups_id: UPS 设备标识。
+        data: 维护事项参数，含标题、类别、状态、到期时间与负责人。
+        idempotency_key: 客户端幂等键，为空时自动生成。
+
+    Returns:
+        二元组，分别为事项视图与是否为本次新建。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     if ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id)) is None:
         raise UpsNotFoundError(f"UPS 不存在: {ups_id}")
     idem_key = (idempotency_key or uuid4().hex).strip()
@@ -764,7 +966,23 @@ def update_maintenance_item(
     item_id: str,
     data: MaintenanceUpdateInput,
 ) -> dict[str, object]:
-    """CAS 更新维护事项状态或内容（支持标记 completed 自动记录完成时间）。"""
+    """按 CAS 版本号更新维护事项的状态或内容。
+
+    标记为 completed 时自动补齐完成时间，并触发到期提醒的重算。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        item_id: 维护事项标识。
+        data: 事项更新参数，含期望版本号。
+
+    Returns:
+        更新后的事项视图字典。
+
+    Raises:
+        UpsNotFoundError: 事项不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("MaintenanceItem").get(key=RecordKey(item_id))
     if existing is None:
         raise UpsNotFoundError(f"维护事项不存在: {item_id}")
@@ -813,7 +1031,18 @@ def delete_maintenance_item(
     item_id: str,
     expected_version: int | None = None,
 ) -> None:
-    """删除维护事项（支持 CAS version）。"""
+    """删除维护事项并写入审计记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        item_id: 维护事项标识。
+        expected_version: 期望版本号，为 None 时按当前版本删除。
+
+    Raises:
+        UpsNotFoundError: 事项不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("MaintenanceItem").get(key=RecordKey(item_id))
     if existing is None:
         raise UpsNotFoundError(f"维护事项不存在: {item_id}")
@@ -848,6 +1077,23 @@ def _push_maintenance_alert(
     level: str,
     idempotency_key: str,
 ) -> None:
+    """发布 UPS 告警与维护到期事件，并向全部可见用户推送站内消息。
+
+    用户查询或消息发送失败时静默跳过，不影响巡检主流程。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        item_id: 关联的维护事项标识。
+        category: 维护事项类别。
+        title: 提醒标题，截断至 100 字符。
+        content: 提醒正文，截断至 2000 字符。
+        level: 消息级别。
+        idempotency_key: 幂等键，避免同一提醒重复推送。
+
+    Returns:
+        无返回值。
+    """
     ctx.events.publish(
         EVENT_UPS_ALERT,
         {
@@ -897,7 +1143,20 @@ def run_daily_health_and_maintenance_scan(
     health_threshold: int | None = None,
     overdue_days: int | None = None,
 ) -> dict[str, int]:
-    """扫描全部启用 UPS，计算健康分并为电池超寿命/逾期自检/低健康生成幂等维护提醒。"""
+    """每日巡检：扫描全部启用 UPS，重算健康分并生成幂等的维护提醒。
+
+    提醒触发条件为电池寿命占比达阈值、超过设定天数未自检、健康分低于阈值；
+    同类别已有未关闭事项时不重复创建，通知在数据库事务之外统一发送。
+
+    Args:
+        ctx: 插件请求上下文。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+        health_threshold: 健康分告警阈值，缺省读系统设置。
+        overdue_days: 自检逾期天数，缺省读系统设置。
+
+    Returns:
+        含 scanned 与 created_maintenance_items 计数的字典。
+    """
     ref_now = now or datetime.now(timezone.utc)
     if ref_now.tzinfo is None:
         ref_now = ref_now.replace(tzinfo=timezone.utc)

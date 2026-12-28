@@ -22,6 +22,7 @@ init_mod = load_nut_module("__init__")
 
 
 def test_stale_host_data_reports_offline(nut_env, monkeypatch):
+    """验证 upsd 返回 DATA-STALE 时快照标记为过期且通信失败。"""
     def list_vars(name):
         raise load_nut_module("nut_client").NutDataStaleError("DATA-STALE")
 
@@ -97,6 +98,7 @@ def test_nut_node_output_recovery_ignores_partial_output(nut_env):
 
 
 def test_shutdown_requires_authenticated_acceptance_before_offline_confirmation(nut_env, monkeypatch):
+    """验证关机完成判定需节点回执被接受、延时到期且节点确认离线，跨节点回执被拒绝。"""
     service = driver_mod.NutDriverService(nut_env.ctx)
     node = "node-shutdown"
     request_id = "shutdown-receipt"
@@ -120,6 +122,7 @@ def test_shutdown_requires_authenticated_acceptance_before_offline_confirmation(
 
 @pytest.mark.parametrize("status, ok, kind", [("cancelled", False, "shutdown_node"), ("failed", False, "shutdown_node"), ("scheduled", True, "stop_vms")])
 def test_unaccepted_shutdown_receipt_cannot_complete_from_offline(nut_env, monkeypatch, status, ok, kind):
+    """验证取消/失败/动作类型不符的回执均不能把保护状态判定为已完成。"""
     service = driver_mod.NutDriverService(nut_env.ctx)
     monkeypatch.setattr(type(nut_env.ctx.nodes), "count", lambda *args, **kwargs: SimpleNamespace(total=1, online=0))
     service._record_node_operation(request_id="shutdown-negative", action="protection_action", node_uuid="node-shutdown", ups_id=str(uuid.uuid4()), action_kind="shutdown_node")
@@ -128,6 +131,7 @@ def test_unaccepted_shutdown_receipt_cannot_complete_from_offline(nut_env, monke
 
 
 def test_capability_read_falls_back_to_individual_budgets(nut_env):
+    """验证批量 LIST VAR/RW/CMD 超行数上限时回退为逐条单独查询。"""
     calls = []
 
     def responder(req):
@@ -144,6 +148,7 @@ def test_capability_read_falls_back_to_individual_budgets(nut_env):
 
 
 def test_host_loopback_transport_and_nut_client_auth_batch(nut_env) -> None:
+    """验证回环传输下凭据批处理前置命令顺序与 LIST VAR 解析结果。"""
     captured_batches: list[list[str]] = []
 
     def responder(req):
@@ -183,6 +188,7 @@ def test_host_loopback_transport_and_nut_client_auth_batch(nut_env) -> None:
 
 
 def test_driver_service_host_and_snmp_end_to_end(nut_env) -> None:
+    """验证宿主机/SNMP 模式端到端：注册运行时、配置应用、快照、能力探测、指令与移除清理。"""
     svc = driver_mod.NutDriverService(nut_env.ctx)
     assert isinstance(svc, contracts.DriverPort)
 
@@ -290,6 +296,7 @@ def test_driver_service_host_and_snmp_end_to_end(nut_env) -> None:
 
 
 def test_node_mode_uses_node_actions_never_loopback_tcp_and_poll_backoff(nut_env) -> None:
+    """验证节点模式全走 node_action 派发、回执作用域校验、主动回报转报与轮询指数退避。"""
     svc = driver_mod.NutDriverService(nut_env.ctx)
     node_uuid = str(uuid.uuid4())
     node_ups_id = str(uuid.uuid4())
@@ -413,6 +420,7 @@ def test_node_mode_uses_node_actions_never_loopback_tcp_and_poll_backoff(nut_env
 
 
 def test_hooks_ignore_non_nut_and_routes_reject_unknown_fields_and_scope(nut_env) -> None:
+    """验证非 nut 驱动 Hook 返回 None、路由拒绝未知字段与越权进程日志查询。"""
     # 非 nut 驱动 Hook 返回 None 互不干扰
     assert hooks_mod.hook_nut_apply_config(None, target={}, driver_kind="apcupsd") is None
     assert hooks_mod.hook_nut_snapshot(None, target={}, driver_kind="snmp") is None
@@ -462,6 +470,7 @@ def test_hooks_ignore_non_nut_and_routes_reject_unknown_fields_and_scope(nut_env
 
 
 def test_discover_vendor_match_enrichment_node_discover_report_and_ups_id_validation(nut_env) -> None:
+    """验证 ups_id 安全校验、厂商匹配只读增强（含容错）与节点发现回流上报链路。"""
     svc = driver_mod.NutDriverService(nut_env.ctx)
 
     # 1. DriverTarget.ups_id 兼容 UUID 与安全非 UUID 设备 ID，拒绝控制字符与路径分隔符

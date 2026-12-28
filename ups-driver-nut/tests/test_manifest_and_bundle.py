@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import secrets
 import sys
 from pathlib import Path
 
@@ -30,6 +33,7 @@ OWNED_BACKEND_FILES = (
 
 
 def test_plugin_yaml_and_node_bundle_parity() -> None:
+    """验证 plugin.yaml 与 node/plugin.json 清单对齐、周期轮询任务声明，且 node_bundle 发布经 SHA-256 与 Ed25519 签名校验。"""
     manifest = load_nut_manifest()
     node_manifest = json.loads((PLUGIN_DIR / "node" / "plugin.json").read_text(encoding="utf-8"))
 
@@ -55,18 +59,39 @@ def test_plugin_yaml_and_node_bundle_parity() -> None:
     assert node_manifest["permissions"] == bundle["permissions"]
     assert node_manifest["runtime_capabilities"] == bundle["runtime_capabilities"]
 
+    from src.apps.plugin.core.node_bundle_signing import (
+        NodePluginBundleSigner, canonical_bundle_signature_payload,
+    )
+
+    signer = NodePluginBundleSigner.from_seed(secrets.token_bytes(32), key_id="test-ups-bundle")
+    uploaded = []
     svc = NodePluginBundleService(
         repository_root=REPO_ROOT,
-        upload_bytes=lambda *_args: True,
+        signer=signer,
+        upload_bytes=lambda body, key, content_type: uploaded.append((body, key, content_type)) or True,
         presign=lambda *_args: "https://example.invalid/ups-driver-nut.tar.gz",
     )
     published = svc.publish("ups-driver-nut", manifest, plugin_root=PLUGIN_DIR)
     assert published is not None
     assert published["version"] == "1.0.0"
     assert len(str(published["sha256"])) == 64
+    assert len(uploaded) == 1
+    body, key, content_type = uploaded[0]
+    assert content_type == "application/gzip"
+    assert hashlib.sha256(body).hexdigest() == published["sha256"]
+    assert len(body) == published["size_bytes"]
+    assert key.endswith(published["sha256"] + ".tar.gz")
+    payload = canonical_bundle_signature_payload(
+        plugin_id=published["plugin_id"], version=published["version"], sha256=published["sha256"],
+        size_bytes=published["size_bytes"], archive_format=published["archive_format"],
+        sync_request_id=published["sync_request_id"], issued_at=published["signature_issued_at"],
+        expires_at=published["signature_expires_at"],
+    )
+    signer.private_key.public_key().verify(base64.b64decode(published["bundle_signature"]), payload)
 
 
 def test_api_v2_data_contract_and_hook_registry_merge() -> None:
+    """验证 API v2 数据契约归一化、跨插件权限声明与 Hook 注册表合并（含 node_actions 对齐）。"""
     manifest = load_nut_manifest()
     loaded_manifest = PluginLoader().load_manifest(str(PLUGIN_DIR))
     assert loaded_manifest["id"] == "ups-driver-nut"
@@ -142,6 +167,7 @@ def test_api_v2_data_contract_and_hook_registry_merge() -> None:
 
 
 def test_owned_backend_modules_pass_static_and_strict_sandbox() -> None:
+    """验证插件目录通过 PluginSandbox 与 StrictSandbox 校验，且自有 backend 模块不含 socket/ssl/subprocess 导入。"""
     manifest = load_nut_manifest()
     sandbox = PluginSandbox()
     permissions = [
@@ -164,6 +190,7 @@ def test_owned_backend_modules_pass_static_and_strict_sandbox() -> None:
 
 
 def test_node_bundle_handler_passes_node_plugin_sandbox() -> None:
+    """验证 node/handler.py 源码通过 NodePluginSandbox 校验。"""
     if str(NODE_ROOT) not in sys.path:
         sys.path.insert(0, str(NODE_ROOT))
     from utils.plugin_manager import NodePluginSandbox

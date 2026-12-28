@@ -11,6 +11,11 @@ from src.plugin_sdk import guard
 
 
 def _handlers():
+    """在插件沙箱上下文中加载 guard_handlers 模块并返回。
+
+    Returns:
+        已加载的 guard_handlers 模块对象。
+    """
     root = str(Path(__file__).resolve().parents[1])
     token = enter_plugin_context("ups-core", [], root, True)
     try:
@@ -21,6 +26,14 @@ def _handlers():
 
 
 def _power_ctx(action_id: str = "action-1") -> guard.ExecuteContext:
+    """构造 UPS 电源控制类 guard 执行上下文。
+
+    Args:
+        action_id: 待执行的动作标识，传空串用于模拟缺失场景。
+
+    Returns:
+        kind_id 为 `plugin:ups-core/power_control` 的执行上下文。
+    """
     return guard.ExecuteContext(
         guard_id="guard-1",
         revision=1,
@@ -38,6 +51,14 @@ def _power_ctx(action_id: str = "action-1") -> guard.ExecuteContext:
 
 
 def _protection_ctx(action_id: str = "action-1") -> guard.ExecuteContext:
+    """构造保护动作类 guard 执行上下文，操作者为系统账号（user_id=0）。
+
+    Args:
+        action_id: 待执行的保护动作标识。
+
+    Returns:
+        kind_id 为 `plugin:ups-core/protection_action` 的执行上下文。
+    """
     return guard.ExecuteContext(
         guard_id="guard-2",
         revision=1,
@@ -99,10 +120,30 @@ def test_protection_action_executor_schedules_action(monkeypatch):
     )
 
     class Repository:
+        """记录 update 调用的内存仓储桩，用于断言乐观锁版本号。"""
+
         def get(self, *, key):
+            """按主键返回预置的保护动作记录。
+
+            Args:
+                key: 记录主键。
+
+            Returns:
+                预置的 action 桩对象。
+            """
             return action
 
         def update(self, key, record, *, expected_version):
+            """记录本次更新参数并按乐观锁校验版本。
+
+            Args:
+                key: 记录主键。
+                record: 待写入的记录。
+                expected_version: 期望的当前版本号。
+
+            Returns:
+                预置的 action 桩对象。
+            """
             updates.append({"key": key, "record": record, "expected_version": expected_version})
             return action
 

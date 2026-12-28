@@ -54,6 +54,7 @@ EXPECTED_MODELS = {
 
 
 def test_manifest_declares_group_permissions_and_all_models() -> None:
+    """校验清单声明了分组、四项权限、全部 16 个模型及缓存与安全矩阵条目。"""
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-core"
     version = next(item for item in manifest["settings"] if item["key"] == "policy_snapshot_version")
@@ -84,6 +85,7 @@ def test_manifest_declares_group_permissions_and_all_models() -> None:
 
 
 def test_contract_dtos_are_frozen_and_sdk_reexports_match() -> None:
+    """校验契约 DTO 均为冻结 dataclass，且 SDK 重导出的就是同一批类对象。"""
     for cls in (
         DriverCapability,
         DriverTarget,
@@ -114,31 +116,97 @@ def test_contract_dtos_are_frozen_and_sdk_reexports_match() -> None:
 
 
 def test_driver_port_and_vendor_profile_port_protocol_runtime_check() -> None:
+    """校验运行时 Protocol 检查能让符合签名的驱动与厂商实现被识别为对应 Port。"""
+
     class DummyDriver:
+        """实现 DriverPort 全部方法的最小驱动桩。"""
+
         def capabilities(self) -> DriverCapability:
+            """返回驱动自身的能力声明。
+
+            Returns:
+                kind 为 nut 的能力对象。
+            """
             return DriverCapability("nut", "NUT", ("host", "node", "network"))
 
         def discover(self, request: DriverDiscoverRequest) -> DriverDiscoverResult:
+            """返回空设备发现结果。
+
+            Args:
+                request: 发现请求，测试不使用其内容。
+
+            Returns:
+                成功但设备列表为空的结果。
+            """
             return DriverDiscoverResult(True, "nut", ())
 
         def apply_config(self, target: DriverTarget, *, remove: bool = False) -> DriverApplyConfigResult:
+            """应用驱动配置。
+
+            Args:
+                target: 驱动目标。
+                remove: 是否移除配置，测试忽略。
+
+            Returns:
+                应用成功的结果对象。
+            """
             _ = remove
             return DriverApplyConfigResult(True, target.ups_id, "nut")
 
         def snapshot(self, target: DriverTarget) -> UpsTelemetrySnapshot:
+            """采集一次遥测快照。
+
+            Args:
+                target: 驱动目标。
+
+            Returns:
+                状态为 OL 的固定快照。
+            """
             return UpsTelemetrySnapshot(target.ups_id, "nut", "2026-12-01T12:00:00+00:00", "OL")
 
         def probe_capabilities(self, target: DriverTarget) -> DriverCapabilityReport:
+            """探测目标设备实际支持的能力。
+
+            Args:
+                target: 驱动目标。
+
+            Returns:
+                仅含目标标识的能力报告。
+            """
             return DriverCapabilityReport(target.ups_id, "nut")
 
         def instcmd(self, target: DriverTarget, request: DriverInstcmdRequest) -> DriverInstcmdResult:
+            """执行一次 instcmd 命令。
+
+            Args:
+                target: 驱动目标。
+                request: 命令请求。
+
+            Returns:
+                执行成功的结果对象。
+            """
             return DriverInstcmdResult(True, target.ups_id, request.command)
 
     class DummyVendor:
+        """实现 VendorProfilePort 的最小厂商画像桩。"""
+
         def profile(self) -> VendorProfileSpec:
+            """返回 APC 厂商画像规格。
+
+            Returns:
+                vendor_id 为 apc 的画像规格。
+            """
             return VendorProfileSpec("apc", "ups-vendor-apc", "APC", "APC", VendorMatchRule())
 
         def match(self, identity: VendorIdentity) -> VendorMatchResult:
+            """对给定设备身份返回未匹配结果。
+
+            Args:
+                identity: 设备身份信息。
+
+            Returns:
+                matched 为 False 的匹配结果。
+            """
             return VendorMatchResult(matched=False)
 
     assert isinstance(DummyDriver(), DriverPort)
@@ -146,6 +214,7 @@ def test_driver_port_and_vendor_profile_port_protocol_runtime_check() -> None:
 
 
 def test_all_database_models_compile_with_manifest_v2() -> None:
+    """校验清单 v2 数据契约能编译出全部预期模型与缓存命名空间。"""
     from src.apps.plugin.core.manifest_v2 import normalize_api_v2_data_contract
 
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))

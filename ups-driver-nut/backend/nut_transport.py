@@ -35,6 +35,7 @@ class HostLoopbackNutTransport(NutTransport):
         max_lines: int = DEFAULT_MAX_LIST_LINES,
         max_line_bytes: int = DEFAULT_MAX_LINE_LENGTH,
     ) -> None:
+        """校验宿主进程句柄、upsd 端口与超时参数并记录回环交换上限。"""
         if host_process is None:
             raise ValueError("host_process 不能为空")
         if isinstance(port, bool) or not isinstance(port, int) or not (1024 <= port <= 65535):

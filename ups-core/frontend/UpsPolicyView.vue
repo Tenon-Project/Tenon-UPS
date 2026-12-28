@@ -41,6 +41,7 @@
         <v-skeleton-loader v-if="loading && !policies.length" type="list-item-two-line@3" />
 
         <div v-else-if="!policies.length" class="text-center py-6 text-body-2 text-medium-emphasis">
+          <StateIllustration name="no-policies" :width="140" />
           {{ tr('plugin.ups-core.policy.empty', '暂无保护策略，点击右上角「新建策略」添加自动保护规则') }}
         </div>
 
@@ -399,6 +400,7 @@
 </template>
 
 <script>
+import { StateIllustration } from '@tenon/plugin-ui'
 import { formatBrowserDateTime } from './datetime.ts'
 
 const THRESHOLD_TRIGGERS = new Set(['low_battery', 'runtime_below', 'overload'])
@@ -406,6 +408,7 @@ const CANCELLABLE_STATES = new Set(['pending', 'running', 'queued', 'waiting', '
 let nextRuleKeySeq = 1
 
 export default {
+  components: { StateIllustration },
   name: 'UpsPolicyView',
   inject: {
     httpClient: { default: null },

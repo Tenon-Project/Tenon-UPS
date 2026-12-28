@@ -103,6 +103,7 @@ class NutProtocolError(NutClientError):
     """服务端返回 ERR <CODE> 的协议错误基类。"""
 
     def __init__(self, error_code: str, detail: str = "", raw_line: str = "") -> None:
+        """记录错误码、细节与原始响应行并拼装异常消息。"""
         self.error_code = error_code
         self.detail = detail
         self.raw_line = raw_line
@@ -221,6 +222,7 @@ class NutConnectionConfig:
     tls_server_hostname: Optional[str] = None
 
     def __post_init__(self) -> None:
+        """构造后校验主机、端口、超时、行长上限与 TLS 模式合法性。"""
         if not self.host or any(ch in self.host for ch in ("\r", "\n", "\0")):
             raise ValueError("host 不能为空或包含控制字符")
         if not (1 <= self.port <= 65535):
@@ -443,6 +445,7 @@ class NutClient:
         username: Optional[str] = None,
         password: Optional[str] = None,
     ) -> None:
+        """校验传输实例并组装连接配置（未显式传入 config 时按参数构造）。"""
         if transport is None:
             raise ValueError("transport 不能为空")
         self._transport = transport
@@ -467,9 +470,11 @@ class NutClient:
         return self._transport
 
     def __enter__(self) -> "NutClient":
+        """支持 with 语法，直接返回自身。"""
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """退出上下文；传输层无连接需要释放，直接返回。"""
         return None
 
     def set_username(self, username: str) -> NutCommandResult:
@@ -538,6 +543,7 @@ class NutClient:
         return tuple(result)
 
     def list_capabilities(self, ups_name: str) -> tuple[tuple[NutVar, ...], tuple[NutRwVar, ...], tuple[NutCmd, ...]]:
+        """单次批量交换 LIST VAR/RW/CMD，返回变量、可写变量与即时命令三组结果。"""
         safe_ups = _validate_arg(ups_name, "ups_name")
         commands = [("LIST", kind, safe_ups) for kind in ("VAR", "RW", "CMD")]
         prefix = self._build_prefix_commands(include_auth=True)
@@ -565,6 +571,7 @@ class NutClient:
 
     @staticmethod
     def _parse_vars(rows: list[tuple[str, list[str]]]) -> tuple[NutVar, ...]:
+        """将 LIST VAR 响应行解析为 NutVar 冻结元组。"""
         result: list[NutVar] = []
         for line, tokens in rows:
             if len(tokens) != 4 or tokens[0] != "VAR":
@@ -583,6 +590,7 @@ class NutClient:
 
     @staticmethod
     def _parse_cmds(rows: list[tuple[str, list[str]]]) -> tuple[NutCmd, ...]:
+        """将 LIST CMD 响应行解析为 NutCmd 冻结元组。"""
         result: list[NutCmd] = []
         for line, tokens in rows:
             if len(tokens) != 3 or tokens[0] != "CMD":
@@ -597,6 +605,7 @@ class NutClient:
 
     @staticmethod
     def _parse_rw(rows: list[tuple[str, list[str]]]) -> tuple[NutRwVar, ...]:
+        """将 LIST RW 响应行解析为 NutRwVar 冻结元组。"""
         result: list[NutRwVar] = []
         for line, tokens in rows:
             if len(tokens) != 4 or tokens[0] != "RW":
@@ -766,6 +775,7 @@ class NutClient:
         return prefix
 
     def _exchange_batch(self, commands: Sequence[str]) -> tuple[tuple[str, ...], ...]:
+        """经传输层批量发送命令并校验响应组数与请求数一致。"""
         responses = self._transport.exchange(
             commands,
             block_start_prefix="BEGIN ",
@@ -778,12 +788,14 @@ class NutClient:
         return responses
 
     def _validate_line_length(self, line: str) -> None:
+        """校验响应单行长度不超过配置上限。"""
         if len(line) > self._config.max_line_length:
             raise NutLineTooLongError(
                 f"响应单行长度 {len(line)} 超过上限 {self._config.max_line_length}"
             )
 
     def _parse_single_lines(self, cmd_verb: str, lines: Sequence[str]) -> tuple[str, list[str]]:
+        """校验单行响应、解析 token 并对 ERR 行抛出协议异常。"""
         if len(lines) != 1:
             raise NutProtocolParseError(
                 f"{cmd_verb} 期望单行响应，实际收到 {len(lines)} 行"
@@ -798,6 +810,7 @@ class NutClient:
         return line, tokens
 
     def _parse_ok_lines(self, cmd_verb: str, lines: Sequence[str]) -> NutCommandResult:
+        """解析 OK 类响应并提取可选 tracking id 构造执行结果。"""
         line, tokens = self._parse_single_lines(cmd_verb, lines)
         if tokens[0] != "OK":
             raise NutProtocolParseError(f"{cmd_verb} 期望 OK 响应，实际收到: {line!r}")
@@ -816,6 +829,7 @@ class NutClient:
         include_auth: bool,
         login_ups: Optional[str] = None,
     ) -> tuple[str, ...]:
+        """同批附带认证/LOGIN 前置命令后执行主命令，返回主命令响应行。"""
         prefix = self._build_prefix_commands(include_auth=include_auth, login_ups=login_ups)
         all_cmds = [item[1] for item in prefix] + [cmd_line]
         responses = self._exchange_batch(all_cmds)
@@ -828,6 +842,7 @@ class NutClient:
         *args: str,
         include_auth: bool = True,
     ) -> tuple[str, list[str]]:
+        """格式化并执行单条命令，返回原始行与 token 列表。"""
         cmd_line = format_nut_command(*args)
         resp_lines = self._run_with_prefix(cmd_line, include_auth=include_auth)
         return self._parse_single_lines(args[0], resp_lines)
@@ -838,6 +853,7 @@ class NutClient:
         include_auth: bool = True,
         login_ups: Optional[str] = None,
     ) -> NutCommandResult:
+        """格式化并执行 OK 类命令，返回执行结果。"""
         cmd_line = format_nut_command(*args)
         resp_lines = self._run_with_prefix(
             cmd_line,
@@ -851,6 +867,7 @@ class NutClient:
         *args: str,
         include_auth: bool = True,
     ) -> list[tuple[str, list[str]]]:
+        """格式化并执行 LIST 类命令，返回 BEGIN/END 之间的数据行。"""
         cmd_line = format_nut_command(*args)
         lines = self._run_with_prefix(cmd_line, include_auth=include_auth)
         return self._parse_list_lines(args, lines)
@@ -858,6 +875,7 @@ class NutClient:
     def _parse_list_lines(
         self, args: tuple[str, ...], lines: Sequence[str],
     ) -> list[tuple[str, list[str]]]:
+        """校验 BEGIN/END 帧完整性与行数上限，逐行解析 LIST 数据。"""
         if not lines:
             raise NutProtocolParseError("LIST 收到空响应")
 

@@ -42,10 +42,12 @@ class HostNutRuntimeManager:
     """宿主机 NUT 运行时与托管进程管理器。"""
 
     def __init__(self, ctx: Any) -> None:
+        """记录插件上下文，供后续访问 host_process 与 storage 能力。"""
         self._ctx = ctx
 
     @property
     def host_process(self) -> Any:
+        """返回宿主进程管理端口（HostProcessPort）。"""
         return self._ctx.host_process
 
     def register_runtime(
@@ -107,9 +109,11 @@ class HostNutRuntimeManager:
         return self._get_admin_credentials("host")
 
     def get_or_create_node_admin_credentials(self, node_uuid: str) -> tuple[str, str]:
+        """按节点 UUID 派生存储键，读取或生成该节点的回环管理凭据。"""
         return self._get_admin_credentials("node_" + hashlib.sha256(node_uuid.encode()).hexdigest())
 
     def _get_admin_credentials(self, key: str) -> tuple[str, str]:
+        """从插件私有 Secret 存储解析管理密码，缺失时生成随机密码并落盘。"""
         from src.plugin_sdk import SecretResolveResult
         from src.plugin_sdk.errors import PluginNotFoundError
         try:
@@ -139,6 +143,7 @@ class HostNutRuntimeManager:
 
     @staticmethod
     def _select_driver_executable(runtime_meta: Mapping[str, Any], driver: str) -> str:
+        """在运行时包清单声明的可执行文件中选择驱动程序相对路径。"""
         clean_driver = validate_ups_section_name(driver)
         executables = tuple(str(item) for item in (runtime_meta.get("executables") or ()))
         if executables:
@@ -318,21 +323,26 @@ class HostNutRuntimeManager:
         return {"persisted": True, "started_services": started}
 
     def start_process(self, req: HostManagedProcessStartRequest) -> dict[str, Any]:
+        """按请求启动一个宿主机托管进程。"""
         return self.host_process.start(req)
 
     def stop_process(self, process_name: str) -> dict[str, Any]:
+        """停止指定托管进程；进程不存在时返回 not_running 状态。"""
         try:
             return self.host_process.stop(process_name)
         except Exception:
             return {"process_name": process_name, "status": "not_running"}
 
     def restart_process(self, process_name: str) -> dict[str, Any]:
+        """重启指定托管进程。"""
         return self.host_process.restart(process_name)
 
     def get_process_status(self, process_name: str) -> dict[str, Any]:
+        """查询指定托管进程的当前状态。"""
         return self.host_process.status(process_name)
 
     def list_processes(self) -> list[dict[str, Any]]:
+        """列出当前运行时包下的全部托管进程。"""
         return list(self.host_process.list(runtime_name=DEFAULT_RUNTIME_NAME) or [])
 
     def get_process_logs(
@@ -342,9 +352,11 @@ class HostNutRuntimeManager:
         stream: str = "all",
         tail_lines: int = 100,
     ) -> dict[str, Any]:
+        """读取指定托管进程的日志尾部。"""
         return self.host_process.logs(process_name, stream=stream, tail_lines=tail_lines)
 
     def _probe_serial(self, version, arch, port, driver, manufacturer, timeout):
+        """以 exec_once 单次运行串口驱动探测指定端口，解析出候选设备或返回 None。"""
         state = str(self._ctx.storage.ensure_managed_dir("nut_probe"))
         request = HostManagedProcessExecRequest(
             runtime_name=DEFAULT_RUNTIME_NAME, runtime_version=version, runtime_arch=arch,

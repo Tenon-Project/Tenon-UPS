@@ -1387,6 +1387,7 @@ class UpsDriverNutNodePlugin(NodePluginBase):
         }
 
     async def handle_wake_node(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """按 recovery_id 幂等发送 WOL 魔术包唤醒目标节点，结果落盘防重放。"""
         data = validate_strict_mapping(payload, required=frozenset({"mac_address", "broadcast_address", "interface_ip", "port", "recovery_id"}), optional=frozenset({"request_id"}), context="wake_node")
         recovery_id = validate_safe_token(data["recovery_id"], field_name="recovery_id")
         self.runtime.ensure_directory("retained", "wake_requests", ".")
@@ -1433,7 +1434,7 @@ class UpsDriverNutNodePlugin(NodePluginBase):
                 "result": res if isinstance(res, dict) else {},
             }
 
-        # stop_vms
+        # stop_vms 分支：经 ups-guard stop-vms 子命令优雅关闭全部虚拟机
         guard_resolved = self._resolve_ups_guard_bin()
         if guard_resolved is not None:
             _res_id, g_bin, g_workdir = guard_resolved

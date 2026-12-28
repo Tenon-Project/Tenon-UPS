@@ -26,6 +26,7 @@ register_vendor_profile_from_mapping = vendor_svc.register_vendor_profile_from_m
 
 
 def test_dell_manifest_and_profile_structure() -> None:
+    """验证 plugin.yaml 清单与 Dell 厂商画像结构（USB/SNMP 驱动模板）符合契约。"""
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-vendor-dell"
     assert manifest["group"] == "ups"
@@ -38,6 +39,7 @@ def test_dell_manifest_and_profile_structure() -> None:
 
 
 def test_dell_match_vid_047c_0463_and_snmp_oids() -> None:
+    """验证 Dell 047c、Eaton OEM 0463 USB 与 674/534 SNMP OID 均命中 Dell 画像，APC 身份不误匹配。"""
     clear_vendor_profiles()
     register_vendor_profile_from_mapping(profile.describe_profile())
 

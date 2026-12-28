@@ -1,4 +1,4 @@
-"""UPS Core 插件实例持有模块（供路由、生命周期与 Hook 共享）。"""
+"""Holds the UPS Core plugin instance shared by routes, lifecycle, and hooks."""
 from __future__ import annotations
 
 from src.plugin_sdk import Plugin

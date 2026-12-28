@@ -1,3 +1,5 @@
+"""节点掉电恢复测试：稳定性等待、依赖复核、租约释放重试与显式版本化重试。"""
+
 from datetime import datetime, timezone
 from uuid import uuid4
 import json
@@ -14,6 +16,15 @@ device_service = load_plugin_module("ups-core", "services/device_service")
 
 
 def setup_recovery(host, ctx):
+    """搭建可恢复场景：设备在线、WoL 参数齐备、存在电源馈线与已关机记录。
+
+    Args:
+        host: FakeHost 测试宿主。
+        ctx: 插件请求上下文。
+
+    Returns:
+        新建设备的 ID 字符串。
+    """
     device = routes.route_devices_create(ctx, host.request("POST", "/devices", data={"name": "Recovery UPS", "connection": {"access_mode": "host", "driver": "dummy-ups", "port": "auto", "poll_interval": 60}}))["data"]
     uid = str(device["id"])
     params = {"mac_address": "10:20:30:40:50:60", "subnet_cidr": "192.168.10.0/24", "interface_ip": "192.168.10.2", "min_battery_charge": 90}
@@ -30,6 +41,7 @@ def setup_recovery(host, ctx):
 
 
 def test_recovery_waits_for_stable_power_and_online_confirmation(ups_host, monkeypatch):
+    """校验恢复需等市电稳定后才入队，WoL 只发一次，节点上线后才判成功。"""
     host, ctx = ups_host
     setup_recovery(host, ctx)
     start = datetime.now(timezone.utc).timestamp()
@@ -55,6 +67,7 @@ def test_recovery_waits_for_stable_power_and_online_confirmation(ups_host, monke
 
 
 def test_completed_drain_releases_after_stable_power_and_online_without_recovery_action(ups_host, monkeypatch):
+    """校验已完成的排空运行在电源稳定且节点上线后释放租约，且不触发新的恢复动作。"""
     from src.plugin_sdk.system.node_maintenance import NodeMaintenanceMode
     host, ctx = ups_host
     uid = setup_recovery(host, ctx)
@@ -77,12 +90,14 @@ def test_completed_drain_releases_after_stable_power_and_online_without_recovery
 
 @pytest.mark.parametrize("field,value", [("broadcast_address", "192.168.20.255"), ("interface_ip", "192.168.20.2"), ("subnet_cidr", "0.0.0.0/0"), ("password", "forbidden")])
 def test_wol_configuration_rejects_cross_subnet_and_plain_credentials(field, value):
+    """校验 WoL 配置拒绝跨子网地址与明文口令等禁用字段。"""
     params = {"mac_address": "10:20:30:40:50:60", "subnet_cidr": "192.168.10.0/24", "interface_ip": "192.168.10.2", field: value}
     with pytest.raises(ValueError):
         contracts.parse_recovery_settings("wol", params)
 
 
 def test_low_battery_blocks_recovery_and_api_never_returns_password(ups_host, monkeypatch):
+    """校验低电量阻断恢复入队，且接口只回显凭据存在标志而不返回口令。"""
     host, ctx = ups_host
     uid = setup_recovery(host, ctx)
     record = ctx.data.repository("UpsDevice").get(key=RecordKey(uid))
@@ -100,6 +115,16 @@ def test_low_battery_blocks_recovery_and_api_never_returns_password(ups_host, mo
 
 
 def scheduled_recovery(host, ctx, monkeypatch):
+    """推进到已排程状态：桩化时钟与离线判定，返回时钟、动作记录与派发载荷。
+
+    Args:
+        host: FakeHost 测试宿主。
+        ctx: 插件请求上下文。
+        monkeypatch: pytest 补丁夹具。
+
+    Returns:
+        三元组 `(clock, action_record, payload)`。
+    """
     setup_recovery(host, ctx)
     clock = {"value": datetime.now(timezone.utc).timestamp()}
     monkeypatch.setattr(recovery.time, "time", lambda: clock["value"])
@@ -112,6 +137,7 @@ def scheduled_recovery(host, ctx, monkeypatch):
 
 
 def test_recovery_consumes_serialized_repository_json(ups_host, monkeypatch):
+    """校验恢复流程能消费被序列化为 JSON 字符串的仓储字段而非只认对象。"""
     host, ctx = ups_host
     _clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     requirement = next(recovery.records(ctx, "NodePowerRequirement"))
@@ -128,6 +154,7 @@ def test_recovery_consumes_serialized_repository_json(ups_host, monkeypatch):
 
 
 def test_online_cleanup_is_retried_after_transient_failure(ups_host, monkeypatch):
+    """校验租约释放遇到临时故障时不阻断成功判定，并在后续 sweep 中重试至完成。"""
     host, ctx = ups_host
     clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     monkeypatch.setattr(type(ctx.host_process), "send_wol", lambda _self, request: {"ok": True})
@@ -136,6 +163,16 @@ def test_online_cleanup_is_retried_after_transient_failure(ups_host, monkeypatch
     attempts = []
 
     def release(_ctx, run_id, node):
+        """桩函数：首次调用抛异常模拟临时故障，后续调用成功。
+
+        Args:
+            _ctx: 插件请求上下文。
+            run_id: 保护运行标识。
+            node: 节点标识。
+
+        Raises:
+            RuntimeError: 首次调用时抛出，模拟维护接口临时不可用。
+        """
         attempts.append((run_id, node))
         if len(attempts) == 1:
             raise RuntimeError("temporary maintenance failure")
@@ -155,6 +192,7 @@ def test_online_cleanup_is_retried_after_transient_failure(ups_host, monkeypatch
 
 @pytest.mark.parametrize("already_dispatched", [False, True])
 def test_configuration_change_cancels_unsent_but_keeps_sent_receipt_tracking(ups_host, monkeypatch, already_dispatched):
+    """校验恢复配置变更后，未派发的动作被取消，已派发的仍跟踪回执至成功。"""
     host, ctx = ups_host
     clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     calls = []
@@ -175,6 +213,7 @@ def test_configuration_change_cancels_unsent_but_keeps_sent_receipt_tracking(ups
 
 
 def test_dispatch_rechecks_dependencies_and_requires_new_stability_after_power_loss(ups_host, monkeypatch):
+    """校验派发前复核依赖节点，新增依赖后需重新积累稳定性窗口才允许恢复。"""
     host, ctx = ups_host
     clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     calls = []
@@ -203,6 +242,7 @@ def test_dispatch_rechecks_dependencies_and_requires_new_stability_after_power_l
 
 
 def test_timeout_does_not_resend_without_versioned_explicit_retry(ups_host, monkeypatch):
+    """校验超时不自动重发，只有携带正确版本号的显式重试才重置计数并再次派发。"""
     host, ctx = ups_host
     clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     calls = []
@@ -233,11 +273,21 @@ def test_timeout_does_not_resend_without_versioned_explicit_retry(ups_host, monk
 
 
 def test_dispatch_exception_is_persisted_and_not_automatically_repeated(ups_host, monkeypatch):
+    """校验派发异常被持久化为失败且不自动重试，原始异常细节不外泄。"""
     host, ctx = ups_host
     clock, action, payload = scheduled_recovery(host, ctx, monkeypatch)
     calls = []
 
     def fail(_self, request):
+        """桩函数：记录请求后抛出含内部网络细节的异常。
+
+        Args:
+            _self: 被调用的宿主进程适配器。
+            request: WoL 发送请求对象。
+
+        Raises:
+            RuntimeError: 固定抛出，异常信息带内部细节用于脱敏断言。
+        """
         calls.append(request)
         raise RuntimeError("private network detail")
 
@@ -253,5 +303,6 @@ def test_dispatch_exception_is_persisted_and_not_automatically_repeated(ups_host
 
 @pytest.mark.parametrize("method,params", [("unrecognized", {}), ("wol", {"mac_address": "10:20:30:40:50:60", "subnet_cidr": "127.0.0.0/8", "interface_ip": "127.0.0.2"}), ("ipmi", {"bmc_host": "::ffff:127.0.0.1", "username": "operator"}), ("ipmi", {"bmc_host": "192.0.0.192", "username": "operator"})])
 def test_recovery_rejects_unknown_method_and_non_management_network(method, params):
+    """校验未识别的恢复方式与指向回环、链路本地等非管理网的地址被拒绝。"""
     with pytest.raises(ValueError):
         contracts.parse_recovery_settings(method, params)

@@ -1,4 +1,4 @@
-"""ups-core 跨插件契约导出包。"""
+"""Export package for ups-core cross-plugin contracts."""
 from __future__ import annotations
 
 from .driver_port import (

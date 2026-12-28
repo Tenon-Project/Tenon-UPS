@@ -1,3 +1,4 @@
+"""通过伪终端模拟 Megatec/Q1 串口设备，验收 blazer_ser 类驱动的探测行为。"""
 import os
 import pty
 import select
@@ -8,6 +9,7 @@ import time
 
 
 def check(driver, empty_only):
+    """驱动探测验收：empty_only 验证无应答时快速退出，否则验证解析出 input.voltage。"""
     master, slave = pty.openpty()
     replies = {
         b"Q1": b"(215.4 215.8 215.8 007 50.4 27.1 25.0 00001001\r",

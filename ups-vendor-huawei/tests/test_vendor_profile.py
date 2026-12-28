@@ -26,6 +26,7 @@ register_vendor_profile_from_mapping = vendor_svc.register_vendor_profile_from_m
 
 
 def test_huawei_manifest_and_profile_structure() -> None:
+    """验证 plugin.yaml 清单与华为厂商画像结构（UPS2000 串口与 SNMP mibs 模板）符合契约。"""
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-vendor-huawei"
     assert manifest["group"] == "ups"
@@ -41,6 +42,7 @@ def test_huawei_manifest_and_profile_structure() -> None:
 
 
 def test_huawei_match_snmp_2011_and_ups2000_models() -> None:
+    """验证 SNMP 2011 OID 与 UPS2000 型号均命中华为画像，仅有 USB-串口桥 VID/PID 时不误匹配。"""
     clear_vendor_profiles()
     register_vendor_profile_from_mapping(profile.describe_profile())
 

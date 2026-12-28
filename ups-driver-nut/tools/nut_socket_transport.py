@@ -69,6 +69,7 @@ class SocketNutTransport:
         tls_ca_file: Optional[str] = None,
         tls_server_hostname: Optional[str] = None,
     ) -> None:
+        """记录连接配置：显式传入 config 时优先，否则按关键字参数组装。"""
         if config is not None:
             self._config = config
         else:
@@ -149,6 +150,7 @@ class SocketNutTransport:
                 pass
 
     def _open_socket(self) -> socket.socket:
+        """建立到 upsd 的 TCP 连接，超时与 OS 错误映射为 NUT 连接异常。"""
         try:
             sock = socket.create_connection(
                 (self._config.host, self._config.port),
@@ -172,6 +174,7 @@ class SocketNutTransport:
         *,
         required: bool,
     ) -> socket.socket:
+        """执行 STARTTLS 协商并升级 socket；optional 模式容忍服务端不支持。"""
         self._send_line(sock, "STARTTLS")
         line = self._read_line(sock, recv_buffer)
         tokens = parse_nut_tokens(line)
@@ -215,6 +218,7 @@ class SocketNutTransport:
             raise NutConnectionError(f"STARTTLS socket 异常: {exc}") from exc
 
     def _build_ssl_context(self) -> ssl.SSLContext:
+        """按 tls_verify 配置构造校验或跳过证书校验的 SSL 上下文。"""
         if self._config.tls_verify:
             context = ssl.create_default_context(cafile=self._config.tls_ca_file)
             context.check_hostname = True
@@ -226,6 +230,7 @@ class SocketNutTransport:
         return context
 
     def _send_line(self, sock: socket.socket, command: str) -> None:
+        """发送一行 NUT 命令（UTF-8 编码并以换行结尾）。"""
         payload = (command + "\n").encode("utf-8")
         try:
             sock.sendall(payload)
@@ -236,6 +241,7 @@ class SocketNutTransport:
             raise NutConnectionError(f"发送 NUT 命令失败: {exc}") from exc
 
     def _read_line(self, sock: socket.socket, recv_buffer: bytearray) -> str:
+        """从缓冲区读取一行响应，强制单行长度上限并处理 CRLF。"""
         max_len = self._config.max_line_length
         while True:
             newline_idx = recv_buffer.find(b"\n")

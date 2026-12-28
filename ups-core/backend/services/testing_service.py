@@ -45,7 +45,18 @@ def _rows(ctx: PluginContext, model: str, filters: tuple[DataFilter, ...] = ()) 
 
 
 def _device(ctx: PluginContext, ups_id: str) -> RecordDTO:
-    """读取存在的设备。"""
+    """读取指定的 UPS 设备记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        设备记录 DTO。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     record = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if record is None:
         raise UpsNotFoundError(ups_id)
@@ -53,7 +64,14 @@ def _device(ctx: PluginContext, ups_id: str) -> RecordDTO:
 
 
 def serialize_test_run(record: RecordDTO) -> dict[str, object]:
-    """输出有界测试记录及前后测量值。"""
+    """把自检运行记录序列化为有界对外视图，含测试前后的电量与续航测量值。
+
+    Args:
+        record: TestRun 记录 DTO。
+
+    Returns:
+        可序列化字典，结果摘要截断至 512 字符。
+    """
     fields = record.fields
     return {
         "id": str(record.key.id), "ups_id": fields["ups_id"], "test_type": fields["test_type"],
@@ -67,7 +85,24 @@ def serialize_test_run(record: RecordDTO) -> dict[str, object]:
 
 
 def evaluate_test_precheck(ctx: PluginContext, ups_id: str, data: StartTestInput, *, ignore_run_id: str = "") -> dict[str, object]:
-    """预检设备能力、供电状态、真实冗余及保护冲突。"""
+    """执行自检前置检查，逐项评估设备能力、供电状态、真实冗余与保护冲突。
+
+    冗余评估会区分「无备用供电路径」与「供电冗余不足」两类节点，
+    单路径节点需调用方显式确认后才允许继续。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        data: 自检参数，含类型、电量与负载阈值。
+        ignore_run_id: 需要忽略的运行标识，用于 worker 复核自身时排除自身占用。
+
+    Returns:
+        含 allowed 总判定、checks 明细、single_path_nodes 与
+        insufficient_nodes 的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     device = _device(ctx, ups_id)
     fields = device.fields
     connections = _rows(ctx, "UpsConnection", (DataFilter("ups_id", "eq", ups_id),))
@@ -90,7 +125,7 @@ def evaluate_test_precheck(ctx: PluginContext, ups_id: str, data: StartTestInput
     checks: list[dict[str, object]] = []
 
     def check(name: str, ok: bool) -> None:
-        """追加本地化原因码。"""
+        """追加一条检查结果，未通过时以检查项名作为原因码。"""
         checks.append({"check": name, "ok": bool(ok), "reason": "ok" if ok else name})
 
     command = TEST_TYPE_TO_INSTCMD.get(data.test_type, "")
@@ -130,7 +165,19 @@ def evaluate_test_precheck(ctx: PluginContext, ups_id: str, data: StartTestInput
 
 
 def list_test_runs(ctx: PluginContext, ups_id: str, filters: TestListFilter) -> dict[str, object]:
-    """分页查询设备测试历史。"""
+    """分页查询指定设备的自检运行历史，按开始时间倒序返回。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        filters: 列表筛选条件，含状态、页码与页大小。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     _device(ctx, ups_id)
     query_filters = [DataFilter("ups_id", "eq", ups_id)]
     if filters.state:
@@ -140,7 +187,24 @@ def list_test_runs(ctx: PluginContext, ups_id: str, filters: TestListFilter) -> 
 
 
 def start_test(ctx: PluginContext, ups_id: str, data: StartTestInput, *, actor_user_id: int | None, idempotency_key: str) -> dict[str, object]:
-    """在设备 CAS 事务内占用测试槽，提交后排队执行。"""
+    """发起一次设备自检：先做幂等与前置检查，再在事务内占用测试槽并排队执行。
+
+    预检未通过时，手动请求直接拒绝，定时请求记录为 skipped。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        data: 自检参数。
+        actor_user_id: 发起用户标识，定时触发时为创建者标识。
+        idempotency_key: 客户端幂等键。
+
+    Returns:
+        自检运行记录的序列化视图。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsTestError: 能力不支持、已有测试在跑、幂等键冲突或前置检查未通过。
+    """
     device = _device(ctx, ups_id)
     idem = "test:" + hashlib.sha256(f"{ups_id}:{actor_user_id}:{idempotency_key}".encode()).hexdigest()
     prior = _rows(ctx, "TestRun", (DataFilter("idempotency_key", "eq", idem),))
@@ -189,7 +253,18 @@ def start_test(ctx: PluginContext, ups_id: str, data: StartTestInput, *, actor_u
 
 
 def _record_test_event(ctx: PluginContext, record: RecordDTO, code: str) -> None:
-    """将测试状态变更持久化并发布事件。"""
+    """把自检状态变更持久化为 UPS 事件并向事件总线发布。
+
+    以「运行标识 + 状态」作为幂等键，避免同一状态重复投递。
+
+    Args:
+        ctx: 插件请求上下文。
+        record: TestRun 记录 DTO。
+        code: 事件编码。
+
+    Returns:
+        无返回值。
+    """
     ctx.data.repository("UpsEvent").create(CreateRecord({
         "ups_id": record.fields["ups_id"], "event_code": code,
         "severity": "warning" if record.fields["state"] in {"failed", "skipped"} else "info",
@@ -200,7 +275,20 @@ def _record_test_event(ctx: PluginContext, record: RecordDTO, code: str) -> None
 
 
 def _finish_test(ctx: PluginContext, record: RecordDTO, state: str, summary: str) -> RecordDTO:
-    """CAS 结束测试并同步健康评分，重复回采不重复结算。"""
+    """以 CAS 结束自检并同步健康评分，重复回采不会重复结算。
+
+    Args:
+        ctx: 插件请求上下文。
+        record: 待结束的 TestRun 记录 DTO。
+        state: 终态状态值。
+        summary: 结果摘要，截断至 512 字符。
+
+    Returns:
+        结束后的 TestRun 记录 DTO。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     device = _device(ctx, str(record.fields["ups_id"]))
     with ctx.data.transaction() as tx:
         updated = tx.repository("TestRun").update(record.key, UpdateRecord({
@@ -213,7 +301,22 @@ def _finish_test(ctx: PluginContext, record: RecordDTO, state: str, summary: str
 
 
 def execute_test_worker(ctx: PluginContext, payload: object) -> dict[str, object]:
-    """复核执行条件并至多发送一次设备测试命令。"""
+    """自检执行 worker：复核权限与前置条件后，至多向设备发送一次测试命令。
+
+    通过 dispatch_state 的 CAS 认领保证命令不会被重复下发；权限被回收或
+    前置条件变化时直接把运行记录结算为 cancelled / skipped。
+
+    Args:
+        ctx: 插件请求上下文。
+        payload: worker 载荷，必须仅含 run_id。
+
+    Returns:
+        自检运行记录的序列化视图。
+
+    Raises:
+        ValidationInputError: worker 载荷结构非法。
+        UpsNotFoundError: 自检记录或设备不存在。
+    """
     if not isinstance(payload, Mapping) or set(payload) != {"run_id"}:
         raise ValidationInputError("invalid_worker_payload")
     run_id = validate_run_id_param(payload["run_id"])
@@ -248,7 +351,22 @@ def execute_test_worker(ctx: PluginContext, payload: object) -> dict[str, object
 
 
 def sync_test_result(ctx: PluginContext, ups_id: str, *, now: datetime | None = None) -> dict[str, object]:
-    """从最新设备快照推进测试结果；旧结果不得提前完成新测试。"""
+    """从设备最新快照推进运行中的自检结果，避免旧结果提前结束新测试。
+
+    仅当快照结果相对基线发生变化且不含进行中提示时才结算；超过 8 小时
+    未拿到结果判定为超时失败。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        含 updated 计数的字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     device = _device(ctx, ups_id)
     snapshot = device.fields.get("last_snapshot_json") or {}
     result = str(snapshot.get("ups.test.result") or "")[:512] if isinstance(snapshot, Mapping) else ""
@@ -277,7 +395,18 @@ def sync_test_result(ctx: PluginContext, ups_id: str, *, now: datetime | None = 
 
 
 def get_test_schedule(ctx: PluginContext, ups_id: str) -> dict[str, object]:
-    """读取持久化自检计划或未配置的安全默认值。"""
+    """读取已持久化的自检计划；未配置时返回安全默认值。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        自检计划字典，含启用开关、类型、周期、阈值与版本号。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+    """
     _device(ctx, ups_id)
     rows = _rows(ctx, "TestSchedule", (DataFilter("ups_id", "eq", ups_id),))
     if not rows:
@@ -286,7 +415,23 @@ def get_test_schedule(ctx: PluginContext, ups_id: str) -> dict[str, object]:
 
 
 def save_test_schedule(ctx: PluginContext, ups_id: str, data: TestScheduleUpsertInput, *, actor_user_id: int) -> dict[str, object]:
-    """通过设备 CAS 与配置 CAS 原子保存定时策略。"""
+    """通过设备 CAS 与计划 CAS 在同一事务内原子保存自检计划。
+
+    新建时要求期望版本为 0，更新时按期望版本号做乐观锁校验。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        data: 计划保存参数，含期望版本号。
+        actor_user_id: 操作者用户标识，用于审计。
+
+    Returns:
+        保存后的自检计划字典。
+
+    Raises:
+        UpsNotFoundError: 设备不存在。
+        UpsConflictError: 版本号冲突。
+    """
     device = _device(ctx, ups_id)
     fields = {"ups_id": ups_id, "enabled": data.enabled, "test_type": data.test_type, "interval_days": data.interval_days, "preferred_hour": data.preferred_hour, "min_battery_charge": data.min_battery_charge, "max_ups_load": data.max_ups_load, "created_by_id": actor_user_id}
     with ctx.data.transaction() as tx:
@@ -303,7 +448,18 @@ def save_test_schedule(ctx: PluginContext, ups_id: str, data: TestScheduleUpsert
 
 
 def sweep_scheduled_tests(ctx: PluginContext, *, now: datetime | None = None) -> dict[str, int]:
-    """按 UTC 小时执行到期配置，幂等记录跳过并回收超时测试。"""
+    """周期扫描：回收超时自检，并按 UTC 小时触发到期的定时自检计划。
+
+    以「计划标识 + 日期槽」做幂等，同一槽位不会重复触发；能力撤销或已有
+    测试在跑时记录为 skipped 而非报错。
+
+    Args:
+        ctx: 插件请求上下文。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        含 attempted 计数的字典。
+    """
     current_now = now or datetime.now(timezone.utc)
     attempted = 0
     for record in _rows(ctx, "TestRun", (DataFilter("state", "eq", "running"),)):

@@ -26,6 +26,7 @@ register_vendor_profile_from_mapping = vendor_svc.register_vendor_profile_from_m
 
 
 def test_apc_manifest_and_profile_structure() -> None:
+    """验证 plugin.yaml 清单与 APC 厂商画像结构（驱动模板、SNMP mibs）符合契约。"""
     manifest = yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8"))
     assert manifest["id"] == "ups-vendor-apc"
     assert manifest["group"] == "ups"
@@ -42,6 +43,7 @@ def test_apc_manifest_and_profile_structure() -> None:
 
 
 def test_apc_match_usb_snmp_and_regex_via_ups_core_contract() -> None:
+    """验证经 ups-core 契约注册后，USB/SNMP/正则三种身份均能命中 APC 并选取正确驱动模板。"""
     clear_vendor_profiles()
     register_vendor_profile_from_mapping(profile.describe_profile())
 

@@ -22,14 +22,17 @@ ALLOWED_RUNTIME_ARCHES = frozenset({"x86_64", "amd64", "aarch64", "arm64", "loon
 
 @scheduler_job(id="nut-poll-all", schedule={"interval_seconds": 10}, task_type=POLL_TASK_TYPE, payload={}, single_instance=True)
 def schedule_nut_poll() -> None:
+    """周期调度占位：实际轮询由 worker 消费 POLL_TASK_TYPE 任务执行。"""
     return None
 
 
 def _service() -> NutDriverService:
+    """构造绑定当前插件上下文的 NUT 驱动服务。"""
     return NutDriverService(active_context())
 
 
 def _runtime_mgr() -> HostNutRuntimeManager:
+    """构造绑定当前插件上下文的宿主机运行时管理器。"""
     return HostNutRuntimeManager(active_context())
 
 
@@ -148,21 +151,25 @@ def hook_nut_cancel_protection(_ctx,
 
 @plugin_hook("ups.driver.protection_status")
 def hook_protection_status(_ctx, node_uuid: str = "", request_id: str = "") -> dict[str, object]:
+    """查询指定节点的保护动作执行状态。"""
     return _service().protection_status(node_uuid=node_uuid, request_id=request_id)
 
 
 @plugin_hook("ups.driver.command_status")
 def hook_command_status(_ctx, ups_id: str = "", request_id: str = "") -> dict[str, object]:
+    """查询指定 UPS 设备异步指令的执行状态。"""
     return _service().command_status(ups_id=ups_id, request_id=request_id)
 
 
 @plugin_hook("ups.driver.capability_status")
 def hook_capability_status(_ctx, ups_id: str = "", request_id: str = "") -> dict[str, object]:
+    """查询指定 UPS 设备能力探测的执行状态。"""
     return _service().capability_status(ups_id=ups_id, request_id=request_id)
 
 
 @plugin_hook("ups.driver.wake_node")
 def hook_wake_node(_ctx, sender_node_uuid: str, mac_address: str, broadcast_address: str, interface_ip: str, port: int, recovery_id: str) -> dict[str, object]:
+    """接收节点唤醒请求，向发起节点派发 WOL 魔术包发送动作。"""
     return _service().wake_node(sender_node_uuid=sender_node_uuid, mac_address=mac_address, broadcast_address=broadcast_address, interface_ip=interface_ip, port=port, recovery_id=recovery_id)
 
 

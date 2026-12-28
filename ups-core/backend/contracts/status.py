@@ -1,6 +1,6 @@
-"""NUT ups.status 标志位与统一 UPS 状态枚举定义。
+"""NUT ups.status flags and unified UPS status enum definitions.
 
-所有跨层 DTO 均为冻结 dataclass，禁止任何动态属性访问。
+Every cross-layer DTO is a frozen dataclass; dynamic attribute access is forbidden.
 """
 from __future__ import annotations
 

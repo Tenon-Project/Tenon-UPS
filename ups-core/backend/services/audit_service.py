@@ -1,4 +1,4 @@
-"""UPS Core 审计日志与敏感字段脱敏服务。"""
+"""UPS Core audit log and sensitive field redaction service."""
 from __future__ import annotations
 
 from collections.abc import Mapping

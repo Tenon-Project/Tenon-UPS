@@ -15,6 +15,7 @@ contracts = load_plugin_module("ups-core", "contracts/__init__")
 
 
 def test_cache_ttl_3x_poll_interval_and_rebuild_on_miss(ups_host) -> None:
+    """校验实时状态缓存 TTL 为 3 倍轮询间隔，且缓存全部丢失后能从仓储重建回填。"""
     host, ctx = ups_host
     create_res = routes.route_devices_create(
         ctx,
@@ -53,6 +54,7 @@ def test_cache_ttl_3x_poll_interval_and_rebuild_on_miss(ups_host) -> None:
 
 
 def test_telemetry_write_and_24h_trend_query(ups_host) -> None:
+    """校验遥测采样写入 st_plugin_metric 后可按 24 小时窗口查出电量与负载趋势。"""
     host, ctx = ups_host
     create_res = routes.route_devices_create(
         ctx,
@@ -87,6 +89,7 @@ def test_telemetry_write_and_24h_trend_query(ups_host) -> None:
 
 
 def test_sse_ticket_and_frontend_wire_contract(ups_host) -> None:
+    """校验 SSE 票据可重复签发，且适配器与前端页面的 event_type 字段契约一致。"""
     host, ctx = ups_host
     ticket_res = routes.route_stream_ticket(ctx, host.request("POST", "/streams/status/ticket"))
     assert ticket_res["status"] == 1

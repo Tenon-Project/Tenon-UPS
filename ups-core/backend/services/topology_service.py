@@ -39,6 +39,15 @@ from .telemetry_service import get_or_rebuild_live_state, publish_ups_status_str
 
 
 def _load_json(raw: object, default: object) -> object:
+    """把可能是 JSON 字符串或已解析对象的字段安全转为对象，失败回退默认值。
+
+    Args:
+        raw: 原始字段值。
+        default: 解析失败或类型不符时返回的默认值。
+
+    Returns:
+        解析后的列表或字典对象，或 default。
+    """
     if isinstance(raw, (list, dict)):
         return raw
     if isinstance(raw, str) and raw.strip():
@@ -50,6 +59,15 @@ def _load_json(raw: object, default: object) -> object:
 
 
 def _serialize_power_feed(rec: RecordDTO, *, available: bool) -> dict[str, object]:
+    """把 PowerFeed 记录序列化为拓扑视图所需的字典。
+
+    Args:
+        rec: PowerFeed 记录 DTO。
+        available: 该馈线当前是否判定为可用供电。
+
+    Returns:
+        可序列化字典，插口标识为空时归一为 None。
+    """
     f = rec.fields
     raw_outlet = f.get("outlet_id")
     outlet_id = str(raw_outlet) if raw_outlet not in (None, "") else None
@@ -68,6 +86,14 @@ def _serialize_power_feed(rec: RecordDTO, *, available: bool) -> dict[str, objec
 
 
 def _trigger_policy_sync_quietly(ctx: PluginContext) -> None:
+    """静默触发保护策略快照同步，异常不影响拓扑主流程。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        无返回值。
+    """
     from .policy_engine import sync_protection_policy_snapshots
 
     try:
@@ -77,7 +103,17 @@ def _trigger_policy_sync_quietly(ctx: PluginContext) -> None:
 
 
 def get_topology(ctx: PluginContext) -> dict[str, object]:
-    """返回完整的供电拓扑视图（UPS 节点、计算节点与冗余状态、通信边、供电边）。"""
+    """汇总完整的供电拓扑视图，含 UPS 节点、计算节点冗余状态、通信边与供电边。
+
+    计算节点集合取可见节点、已有馈线节点与已有电源需求节点的并集，
+    确保未纳管的节点也能在拓扑中暴露冗余缺口。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        含 ups_nodes、compute_nodes、comm_edges 与 power_feeds 的字典。
+    """
     devices = read_all(ctx.data.repository("UpsDevice"), DataQuery(ordering=(DataSort("created_at", "asc"), DataSort("id", "asc")), page=1, page_size=100)).records
     conns = read_all(ctx.data.repository("UpsConnection"), DataQuery(ordering=(DataSort("created_at", "asc"), DataSort("id", "asc")), page=1, page_size=100)).records
     feeds = read_all(ctx.data.repository("PowerFeed"), DataQuery(ordering=(DataSort("created_at", "asc"), DataSort("id", "asc")), page=1, page_size=100)).records
@@ -194,7 +230,23 @@ def create_power_feed(
     data: PowerFeedCreateInput,
     idempotency_key: str,
 ) -> tuple[dict[str, object], bool]:
-    """创建供电拓扑连接（PowerFeed）并在事务提交后同步策略快照。"""
+    """创建供电馈线（PowerFeed），并在事务提交后同步策略快照与推送拓扑事件。
+
+    同一节点在同一 UPS 上的同一 PSU 槽位只允许绑定一条馈线。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        data: 馈线创建参数。
+        idempotency_key: 客户端幂等键，为空时自动生成。
+
+    Returns:
+        二元组，分别为序列化后的馈线视图与是否为本次新建。
+
+    Raises:
+        UpsNotFoundError: UPS 或 UPS 插口不存在，或插口不属于目标 UPS。
+        UpsConflictError: 节点槽位已被其他馈线占用。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(data.ups_id))
     if device is None:
         raise UpsNotFoundError(f"UPS 不存在: {data.ups_id}")
@@ -272,7 +324,23 @@ def update_power_feed(
     feed_id: str,
     data: PowerFeedUpdateInput,
 ) -> dict[str, object]:
-    """CAS 更新 PowerFeed，并在事务提交后下发策略快照。"""
+    """按 CAS 版本号更新供电馈线，并在事务提交后同步策略快照与推送事件。
+
+    仅提交实际发生变化的字段；改槽位时校验同节点同 UPS 下无槽位冲突。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        feed_id: 馈线标识。
+        data: 馈线更新参数，含期望版本号。
+
+    Returns:
+        更新后的馈线视图，含最新可用性判定。
+
+    Raises:
+        UpsNotFoundError: 馈线或 UPS 插口不存在。
+        UpsConflictError: 版本号冲突或槽位冲突。
+    """
     existing = ctx.data.repository("PowerFeed").get(key=RecordKey(feed_id))
     if existing is None:
         raise UpsNotFoundError(f"供电连接不存在: {feed_id}")
@@ -345,7 +413,18 @@ def delete_power_feed(
     feed_id: str,
     expected_version: int | None = None,
 ) -> None:
-    """删除供电连接（支持 CAS version 校验）并触发策略同步。"""
+    """删除供电馈线，支持按期望版本号做 CAS 校验并触发策略同步。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        feed_id: 馈线标识。
+        expected_version: 期望版本号，为 None 时按当前版本删除。
+
+    Raises:
+        UpsNotFoundError: 馈线不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("PowerFeed").get(key=RecordKey(feed_id))
     if existing is None:
         raise UpsNotFoundError(f"供电连接不存在: {feed_id}")
@@ -382,7 +461,24 @@ def upsert_node_requirement(
     node_uuid: str,
     data: NodeRequirementUpsertInput,
 ) -> dict[str, object]:
-    """创建或更新节点电源需求，强制校验全拓扑 depends_on DAG 无环。"""
+    """创建或更新节点电源需求，并强制校验全拓扑 depends_on 有向无环。
+
+    IPMI 恢复方式必须携带 BMC 凭据：新密码按引用存入密钥库并在参数中只保留
+    引用键；未提供新密码时沿用既有引用键。事务失败会回滚已写入的凭据。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        node_uuid: 目标节点 UUID。
+        data: 电源需求参数，含最小供电路数、优先级、关机时长与恢复配置。
+
+    Returns:
+        更新后该节点在拓扑视图中的计算节点字典。
+
+    Raises:
+        UpsConflictError: 期望版本号与当前版本不一致。
+        ValidationInputError: 依赖成环，或 IPMI 方式缺少 BMC 凭据。
+    """
     all_reqs = read_all(ctx.data.repository("NodePowerRequirement"), DataQuery(page=1, page_size=100)).records
     existing: RecordDTO | None = None
     adjacency: dict[str, tuple[str, ...]] = {}

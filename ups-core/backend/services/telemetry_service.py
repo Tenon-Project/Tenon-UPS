@@ -25,11 +25,19 @@ from ..status_parser import compute_health_score, parse_ups_status
 
 
 def _iso_now() -> str:
+    """返回当前 UTC 时间的 ISO 8601 字符串。"""
     return datetime.now(timezone.utc).isoformat()
 
 
 def parse_snapshot_datetime(collected_at: str) -> datetime:
-    """解析快照 `collected_at` ISO 时间戳，无效或为空时回退当前 UTC 时间。"""
+    """解析快照 collected_at 的 ISO 时间戳，无效或为空时回退当前 UTC 时间。
+
+    Args:
+        collected_at: 驱动上报的采集时间字符串。
+
+    Returns:
+        带时区的 datetime；解析失败时返回当前 UTC 时间。
+    """
     text = str(collected_at or "").strip()
     if text:
         try:
@@ -41,7 +49,15 @@ def parse_snapshot_datetime(collected_at: str) -> datetime:
 
 
 def extract_numeric_var(variables: Mapping[str, object], *keys: str) -> float | None:
-    """从 NUT/驱动变量映射中提取浮点数值，支持多别名候选。"""
+    """从 NUT 驱动变量映射中按多别名候选提取浮点数值。
+
+    Args:
+        variables: 驱动上报的变量映射。
+        *keys: 候选变量名，按顺序尝试。
+
+    Returns:
+        首个可解析为有限浮点数的值；全部候选无效时返回 None。
+    """
     for key in keys:
         val = variables.get(key)
         if val is None or isinstance(val, bool):
@@ -61,13 +77,29 @@ def extract_numeric_var(variables: Mapping[str, object], *keys: str) -> float | 
 
 
 def extract_int_var(variables: Mapping[str, object], *keys: str) -> int | None:
-    """从 NUT/驱动变量映射中提取整型数值。"""
+    """从 NUT 驱动变量映射中按多别名候选提取整型数值。
+
+    Args:
+        variables: 驱动上报的变量映射。
+        *keys: 候选变量名，按顺序尝试。
+
+    Returns:
+        整型数值；无有效候选时返回 None。
+    """
     num = extract_numeric_var(variables, *keys)
     return int(num) if num is not None else None
 
 
 def extract_str_var(variables: Mapping[str, object], *keys: str) -> str:
-    """从 NUT/驱动变量映射中提取非空字符串。"""
+    """从 NUT 驱动变量映射中按多别名候选提取首个非空字符串。
+
+    Args:
+        variables: 驱动上报的变量映射。
+        *keys: 候选变量名，按顺序尝试。
+
+    Returns:
+        去除首尾空白的字符串；无有效候选时返回空串。
+    """
     for key in keys:
         val = variables.get(key)
         if val is not None and str(val).strip():
@@ -93,6 +125,28 @@ def _build_live_state_dict(
     apparent_power_va: float | None,
     last_seen_at: str | None,
 ) -> dict[str, object]:
+    """组装对外统一的 UPS 实时状态字典，并附加本次更新时间戳。
+
+    Args:
+        ups_id: UPS 设备标识。
+        summary_status: 统一汇总状态枚举值。
+        raw_status: 驱动原始状态字符串。
+        power_source: 当前供电源枚举值。
+        health_score: 健康评分。
+        connection_state: 连接有效性状态。
+        battery_charge: 电池电量百分比。
+        battery_runtime_seconds: 电池剩余续航秒数。
+        ups_load: UPS 负载百分比。
+        ups_temperature: UPS 温度摄氏度。
+        input_voltage: 输入电压。
+        output_voltage: 输出电压。
+        real_power_watts: 有功功率瓦数。
+        apparent_power_va: 视在功率伏安。
+        last_seen_at: 最近采样时间的 ISO 字符串。
+
+    Returns:
+        可直接序列化的实时状态字典。
+    """
     return {
         "upsId": ups_id,
         "summaryStatus": summary_status,
@@ -114,7 +168,15 @@ def _build_live_state_dict(
 
 
 def get_live_state_from_cache(ctx: PluginContext, ups_id: str) -> dict[str, object] | None:
-    """读取 `ups_live_state` 缓存；未命中时返回 None。"""
+    """读取 UPS 实时状态缓存。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        缓存中的状态字典；未命中或类型不符时返回 None。
+    """
     ns = ctx.cache.namespace(CACHE_NS_LIVE_STATE)
     cached = ns.get(key=CacheKey({"ups_id": ups_id}), default=None)
     return cached if isinstance(cached, dict) else None
@@ -128,20 +190,47 @@ def update_live_state_cache(
     poll_interval: int = DEFAULT_POLL_INTERVAL_SECONDS,
     stale_multiplier: int = DEFAULT_STALE_MULTIPLIER,
 ) -> None:
-    """将 UPS 最新状态写入缓存，TTL 为 3 倍采集周期。"""
+    """写入 UPS 最新状态到缓存，TTL 取采集周期的倍数并限定在 15 秒至 3 小时。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        live_state: 待缓存的实时状态字典。
+        poll_interval: 采集周期秒数。
+        stale_multiplier: TTL 相对采集周期的倍数。
+
+    Returns:
+        无返回值。
+    """
     ttl_seconds = max(15, min(10800, int(poll_interval or DEFAULT_POLL_INTERVAL_SECONDS) * max(1, stale_multiplier)))
     ns = ctx.cache.namespace(CACHE_NS_LIVE_STATE)
     ns.set(key=CacheKey({"ups_id": ups_id}), value=live_state, ttl_seconds=ttl_seconds)
 
 
 def delete_live_state_cache(ctx: PluginContext, ups_id: str) -> None:
-    """删除已移除 UPS 的实时状态缓存。"""
+    """删除已移除 UPS 的实时状态缓存键。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        无返回值。
+    """
     ns = ctx.cache.namespace(CACHE_NS_LIVE_STATE)
     ns.delete(key=CacheKey({"ups_id": ups_id}))
 
 
 def rebuild_ups_live_state_from_repository(ctx: PluginContext, ups_id: str) -> dict[str, object] | None:
-    """缓存丢失时从数据库仓储重建 `ups_live_state` 并回填缓存。"""
+    """缓存丢失时从数据库仓储重建 UPS 实时状态并回填缓存。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        重建后的状态字典；设备记录不存在时返回 None。
+    """
     device = ctx.data.repository("UpsDevice").get(key=RecordKey(ups_id))
     if device is None:
         return None
@@ -174,7 +263,15 @@ def rebuild_ups_live_state_from_repository(ctx: PluginContext, ups_id: str) -> d
 
 
 def get_or_rebuild_live_state(ctx: PluginContext, ups_id: str) -> dict[str, object] | None:
-    """优先从缓存获取 UPS 实时状态，未命中时自动从仓储重建。"""
+    """优先读取缓存中的 UPS 实时状态，未命中时自动从仓储重建。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+
+    Returns:
+        实时状态字典；设备不存在且缓存未命中时返回 None。
+    """
     cached = get_live_state_from_cache(ctx, ups_id)
     if cached is not None:
         return cached
@@ -187,7 +284,16 @@ def write_ups_metrics(
     *,
     health_score: int,
 ) -> int:
-    """将 UPS 数值遥测采样写入 st_plugin_metric。"""
+    """把 UPS 数值遥测采样批量写入插件通用指标时序流。
+
+    Args:
+        ctx: 插件请求上下文。
+        snapshot: 驱动上报的遥测快照。
+        health_score: 本次计算得到的健康评分，一并落盘。
+
+    Returns:
+        实际写入的采样点数量；无有效数值时返回 0。
+    """
     ts_ms = int(parse_snapshot_datetime(snapshot.collected_at).timestamp() * 1000) or int(time.time() * 1000)
     source = f"driver:{snapshot.driver_kind}"[:32]
     v = snapshot.variables
@@ -234,7 +340,16 @@ def query_ups_trends(
     *,
     hours: int = TREND_DEFAULT_HOURS,
 ) -> dict[str, object]:
-    """查询指定 UPS 在最近 N 小时的趋势曲线（按指标名分组）。"""
+    """查询指定 UPS 在最近 N 小时的趋势曲线，按指标名分组并按时间升序排列。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        hours: 回溯小时数，最小为 1。
+
+    Returns:
+        含设备标识、时间窗与各指标序列的字典。
+    """
     now_dt = datetime.now(timezone.utc)
     start_dt = now_dt - timedelta(hours=max(1, int(hours)))
     time_range = TelemetryTimeRange(
@@ -282,7 +397,20 @@ def query_ups_trends(
 
 
 def open_status_stream_ticket(ctx: PluginContext, user_id: int) -> dict[str, object]:
-    """为当前登录用户签发 UPS SSE 状态实时流订阅票据。"""
+    """为当前登录用户签发 UPS SSE 状态实时流订阅票据。
+
+    流已存在时视为正常复用，仅在其他 ValueError 时向上抛出。
+
+    Args:
+        ctx: 插件请求上下文。
+        user_id: 订阅者用户标识。
+
+    Returns:
+        订阅票据字典，供 SSE 端点校验订阅权限。
+
+    Raises:
+        ValueError: 流创建失败且原因不是「流已存在」。
+    """
     try:
         ctx.stream.open(
             LIVE_STREAM_ID,
@@ -298,7 +426,18 @@ def open_status_stream_ticket(ctx: PluginContext, user_id: int) -> dict[str, obj
 
 
 def publish_ups_status_stream(ctx: PluginContext, event_name: str, payload: dict[str, object]) -> None:
-    """向 `plugin/ups-core/status` 实时流推送脱敏状态变更事件（必须在事务外调用）。"""
+    """向 UPS 状态实时流推送脱敏状态变更事件，必须在数据库事务外调用。
+
+    推送失败时静默忽略，避免实时通道异常影响主业务流程。
+
+    Args:
+        ctx: 插件请求上下文。
+        event_name: 事件名称。
+        payload: 已脱敏的事件载荷。
+
+    Returns:
+        无返回值。
+    """
     try:
         ctx.stream.push(LIVE_STREAM_ID, event_name, payload)
     except Exception:
@@ -310,7 +449,15 @@ def build_snapshot_live_state(
     *,
     connection_state: str,
 ) -> dict[str, object]:
-    """根据采样的原始状态与变量生成统一缓存状态字典。"""
+    """根据驱动采样的原始状态与变量生成统一的实时状态字典。
+
+    Args:
+        snapshot: 驱动上报的遥测快照。
+        connection_state: 本次判定的连接有效性状态。
+
+    Returns:
+        可直接写入缓存的实时状态字典。
+    """
     v = snapshot.variables
     parsed = parse_ups_status(snapshot.raw_status)
     battery_charge = extract_numeric_var(v, "battery.charge")

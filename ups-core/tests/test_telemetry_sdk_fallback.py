@@ -1,3 +1,5 @@
+"""TDengine 不可用时遥测降级写主库的回归：指标身份稳定性、数值合法性与越权查询拦截。"""
+
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,18 +21,46 @@ contracts = load_plugin_module("ups-core", "contracts/driver_port")
 
 
 class TelemetryClient:
+    """把插件侧遥测调用转发到真实宿主 TelemetryPortAdapter 的测试客户端。"""
+
     def __init__(self, adapter):
+        """绑定待转发的遥测端口适配器。
+
+        Args:
+            adapter: 宿主 TelemetryPortAdapter 实例。
+        """
         self.adapter = adapter
 
     def write_metrics(self, stream, samples, *, project_id):
+        """以 ups-core 身份写入指标采样点。
+
+        Args:
+            stream: 指标流名称。
+            samples: 采样点集合。
+            project_id: 归属项目标识。
+
+        Returns:
+            适配器返回的写入条数。
+        """
         return self.adapter.write_metrics("ups-core", project_id, stream, samples)
 
     def query(self, super_table, *, filters, time_range):
+        """以插件身份查询指定超级表的遥测数据。
+
+        Args:
+            super_table: 超级表名。
+            filters: 过滤条件集合。
+            time_range: 时间范围对象。
+
+        Returns:
+            适配器返回的查询结果。
+        """
         return self.adapter.query("ups-core", None, super_table, filters, time_range)
 
 
 @pytest.mark.django_db(transaction=True)
 def test_real_sdk_port_writes_and_queries_primary_database_metric_types(monkeypatch):
+    """校验降级模式下 9 个指标点幂等落主库、类型正确，且跨插件超级表查询被拒绝。"""
     manifest = yaml.safe_load((Path(__file__).resolve().parents[1] / "plugin.yaml").read_text())
     Plugin.objects.update_or_create(name="ups-core", defaults={"version": manifest["version"], "directory_name": "ups/ups-core", "status": "enabled", "manifest": manifest})
     monkeypatch.setattr(TelemetryPortAdapter, "_default", None)
@@ -65,6 +95,7 @@ def test_real_sdk_port_writes_and_queries_primary_database_metric_types(monkeypa
 
 
 def test_sparse_and_invalid_samples_keep_stable_metric_identity_and_finite_values():
+    """校验 NaN、Inf 与布尔等非法采样被剔除，剩余指标的名称与序号保持稳定。"""
     written = []
     ctx = SimpleNamespace(telemetry=SimpleNamespace(write_metrics=lambda stream, samples, *, project_id: written.extend(samples) or len(samples)))
     snapshot = contracts.UpsTelemetrySnapshot(ups_id=str(uuid4()), driver_kind="nut", collected_at=datetime.now(timezone.utc).isoformat(), raw_status="OL", variables={"battery.charge": "nan", "battery.runtime": "inf", "ups.load": True, "ups.temperature": "-inf", "ups.power": "150"})

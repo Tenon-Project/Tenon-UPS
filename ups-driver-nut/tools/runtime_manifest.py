@@ -1,3 +1,4 @@
+"""为各架构 NUT 运行包生成逐文件清单（SHA-256、大小与可执行标记）。"""
 from __future__ import annotations
 
 import hashlib
@@ -7,6 +8,7 @@ import tarfile
 
 
 def write_runtime_manifests(dist: Path) -> None:
+    """校验归档摘要并逐架构写出 nut-runtime 文件级 manifest.json。"""
     distribution = json.loads((dist / "manifest.json").read_text())
     for arch, artifact in distribution["artifacts"].items():
         archive = dist / artifact["filename"]

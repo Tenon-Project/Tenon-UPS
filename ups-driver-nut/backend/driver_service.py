@@ -63,6 +63,7 @@ BACKOFF_MAX_SECONDS = 300
 
 
 def _coerce_scalar_vars(var_map: Mapping[str, Any]) -> Mapping[str, str | int | float | bool]:
+    """将任意变量映射规范化为标量字典并冻结为只读 Mapping。"""
     out: dict[str, str | int | float | bool] = {}
     for key, value in var_map.items():
         clean_key = str(key or "").strip()
@@ -76,6 +77,7 @@ def _coerce_scalar_vars(var_map: Mapping[str, Any]) -> Mapping[str, str | int | 
 
 
 def _system_actor(ctx: Any) -> dict[str, Any]:
+    """构造系统操作者标识；上下文缺失 actor 时回退为插件系统身份。"""
     try:
         actor = ctx.actor_context
     except AttributeError:
@@ -89,6 +91,7 @@ class NutDriverService:
     """实现 `ups-core` `DriverPort` 全部契约的 NUT 驱动服务。"""
 
     def __init__(self, ctx: Any) -> None:
+        """记录插件上下文并初始化宿主机运行时管理器。"""
         self._ctx = ctx
         self._host_runtime = HostNutRuntimeManager(ctx)
 
@@ -731,6 +734,7 @@ class NutDriverService:
         rules: Mapping[str, Any],
         is_host: bool,
     ) -> str:
+        """依据策略快照中的馈线监控列表渲染 upsmon MONITOR/POWERVALUE 配置。"""
         upsmon = rules.get("upsmon") if isinstance(rules.get("upsmon"), Mapping) else {}
         monitors = upsmon.get("monitors") if isinstance(upsmon.get("monitors"), list) else []
         if not monitors:
@@ -872,22 +876,26 @@ class NutDriverService:
         return {"ok": True, "status": "dispatched", "request_id": req_id}
 
     def wake_node(self, *, sender_node_uuid: str, mac_address: str, broadcast_address: str, interface_ip: str, port: int, recovery_id: str) -> dict[str, Any]:
+        """向发起节点派发 WOL 唤醒动作，携带目标 MAC、广播地址与恢复单号。"""
         response = self._ctx.ops.dispatch_node_action(_system_actor(self._ctx), sender_node_uuid, 'plugin:ups-driver-nut:wake_node', {"mac_address": mac_address, "broadcast_address": broadcast_address, "interface_ip": interface_ip, "port": port, "recovery_id": recovery_id})
         return {"ok": bool(response.get("request_id")), "status": "dispatched", "request_id": response.get("request_id", "")}
 
     def command_status(self, *, ups_id: str, request_id: str) -> dict[str, Any]:
+        """查询 instcmd 异步指令的操作记录状态。"""
         record = self._ctx.cache.namespace("nut_node_ops").get(key=CacheKey({"request_id": request_id}))
         if not isinstance(record, Mapping) or record.get("ups_id") != ups_id or record.get("action") != "instcmd":
             return {"confirmed": False, "state": "running"}
         return {"confirmed": record.get("confirmed") is True, "state": str(record.get("state") or "running")}
 
     def capability_status(self, *, ups_id: str, request_id: str) -> dict[str, Any]:
+        """查询 probe_capabilities 异步探测的操作记录状态。"""
         record = self._ctx.cache.namespace("nut_node_ops").get(key=CacheKey({"request_id": request_id}))
         if not isinstance(record, Mapping) or record.get("ups_id") != ups_id or record.get("action") != "probe_capabilities":
             return {"confirmed": False, "state": "running"}
         return {"confirmed": record.get("confirmed") is True, "state": str(record.get("state") or "running")}
 
     def protection_status(self, *, node_uuid: str, request_id: str) -> dict[str, Any]:
+        """查询保护动作执行状态；shutdown_node 需节点离线且过延时才判定完成。"""
         record = self._ctx.cache.namespace("nut_node_ops").get(key=CacheKey({"request_id": request_id}))
         if not isinstance(record, Mapping) or record.get("node_uuid") != node_uuid or record.get("action") != "protection_action":
             return {"confirmed": False, "state": "running"}
@@ -962,6 +970,7 @@ class NutDriverService:
     # ===== 内部辅助方法 =====
 
     def _collect_host_snapshot(self, target: DriverTarget, *, ups_name: str) -> UpsTelemetrySnapshot:
+        """经回环 TCP 拉取单台 UPS 全量变量；失败时返回脱敏的离线快照。"""
         secrets_obj = resolve_target_secrets(self._ctx, target) if target.secret_ref else None
         secret_values = secrets_obj.all_non_empty() if secrets_obj else ()
         try:
@@ -984,6 +993,7 @@ class NutDriverService:
 
     @staticmethod
     def _vars_to_snapshot(ups_id: str, var_map: Mapping[str, Any]) -> UpsTelemetrySnapshot:
+        """将变量映射转换为标准遥测快照并提取 ups.status 原始状态。"""
         coerced = _coerce_scalar_vars(var_map)
         status_raw = str(coerced.get("ups.status") or "").strip()
         return UpsTelemetrySnapshot(
@@ -997,6 +1007,7 @@ class NutDriverService:
         )
 
     def _resolve_secrets_map(self, targets: Iterable[DriverTarget]) -> dict[str, Any]:
+        """按目标解析 secret_ref 凭据，返回 {ups_id: SecretResolveResult}。"""
         result: dict[str, Any] = {}
         for target in targets:
             if target.secret_ref:
@@ -1004,10 +1015,12 @@ class NutDriverService:
         return result
 
     def _get_or_create_node_admin_credentials(self, node_uuid: str) -> tuple[str, str]:
+        """读取或生成指定节点的回环 upsd 管理凭据。"""
         return self._host_runtime.get_or_create_node_admin_credentials(node_uuid)
 
     @staticmethod
     def _build_node_device_grants(targets: Iterable[DriverTarget]) -> list[dict[str, Any]]:
+        """依据目标参数生成节点设备授权清单（by-id 路径或 USB VID/PID）。"""
         grants: list[dict[str, Any]] = []
         for target in targets:
             params = target.params or {}
@@ -1028,6 +1041,7 @@ class NutDriverService:
         return grants
 
     def _upsert_target_record(self, target: DriverTarget) -> None:
+        """在事务内按 ups_id 幂等 upsert 托管目标记录（剔除明文凭据参数）。"""
         ups_name = derive_ups_name(target)
         safe_params = dict(target.params or {})
         for secret_key in ("community", "auth_password", "priv_password", "nut_password", "password"):
@@ -1066,6 +1080,7 @@ class NutDriverService:
                 )
 
     def _remove_target_record(self, ups_id: str) -> None:
+        """按 ups_id 删除全部匹配的托管目标记录（带乐观版本校验）。"""
         repo = self._ctx.data.repository(MANAGED_TARGET_MODEL)
         page = repo.list(
             DataQuery(filters=(DataFilter("ups_id", "eq", ups_id),), page=1, page_size=10)
@@ -1079,6 +1094,7 @@ class NutDriverService:
         access_modes: tuple[str, ...] | None = None,
         node_uuid: str = "",
     ) -> list[DriverTarget]:
+        """查询启用中的托管目标并可按接入模式与节点过滤。"""
         repo = self._ctx.data.repository(MANAGED_TARGET_MODEL)
         filters: list[DataFilter] = [DataFilter("enabled", "eq", True)]
         if node_uuid:
@@ -1108,16 +1124,19 @@ class NutDriverService:
         return results
 
     def _find_node_target_by_ups_name(self, node_uuid: str, ups_name: str) -> DriverTarget | None:
+        """在指定节点的启用目标中按派生 ups_name 查找目标。"""
         for target in self._list_enabled_targets(access_modes=("node",), node_uuid=node_uuid):
             if derive_ups_name(target) == ups_name:
                 return target
         return None
 
     def _get_poll_state(self, ups_id: str) -> dict[str, Any]:
+        """读取指定设备的轮询退避状态缓存。"""
         cached = self._ctx.cache.namespace("nut_poll_state").get(key=CacheKey({"ups_id": ups_id}))
         return dict(cached) if isinstance(cached, Mapping) else {}
 
     def _mark_poll_success(self, target: DriverTarget, *, now_ts: float) -> None:
+        """记录轮询成功并按设备间隔设置下次轮询时间。"""
         state = {
             "consecutive_failures": 0,
             "last_success_at": now_ts,
@@ -1130,6 +1149,7 @@ class NutDriverService:
         )
 
     def _mark_poll_failure(self, target: DriverTarget, *, error: str, now_ts: float) -> None:
+        """累计连续失败次数并按指数退避（10..300 秒）推迟下次轮询。"""
         prev = self._get_poll_state(target.ups_id)
         failures = int(prev.get("consecutive_failures") or 0) + 1
         base = max(BACKOFF_MIN_SECONDS, int(target.poll_interval_seconds))
@@ -1157,6 +1177,7 @@ class NutDriverService:
         action_kind: str = "",
         not_before: float = 0,
     ) -> None:
+        """以 request_id 为键记录节点异步操作元数据（TTL 1 小时）。"""
         if not request_id:
             return
         self._ctx.cache.namespace("nut_node_ops").set(
@@ -1174,16 +1195,20 @@ class NutDriverService:
         )
 
     def _report_snapshot_to_core(self, snapshot: UpsTelemetrySnapshot) -> None:
+        """调用 ups-core `ups.driver.report_snapshot` 上报遥测快照。"""
         self._ctx.plugins.call_api("ups-core", "ups.driver.report_snapshot", snapshot.to_payload())
 
     def _report_capabilities_to_core(self, report: DriverCapabilityReport) -> None:
+        """调用 ups-core `ups.driver.report_capabilities` 上报能力探测结果。"""
         self._ctx.plugins.call_api("ups-core", "ups.driver.report_capabilities", report.to_payload())
 
     def _report_discovery_to_core(self, payload: Mapping[str, Any]) -> None:
+        """调用 ups-core `ups.driver.report_discovery` 上报设备发现结果。"""
         self._ctx.plugins.call_api("ups-core", "ups.driver.report_discovery", dict(payload))
 
     @staticmethod
     def _coerce_discovered_device(item: Mapping[str, Any], *, node_uuid: str = "") -> DiscoveredUpsDevice:
+        """将节点回报的设备字典规范化为 DiscoveredUpsDevice 并推断总线类型。"""
         driver = str(item.get("driver") or "usbhid-ups").strip() or "usbhid-ups"
         port = str(item.get("port") or "auto").strip() or "auto"
         vendor_id = str(item.get("vendor_id") or item.get("vendorid") or "").strip().lower()
@@ -1229,6 +1254,7 @@ class NutDriverService:
         bus_type: str,
         access_mode: str,
     ) -> str:
+        """从厂商画像的驱动模板中按总线/接入模式与优先级挑选推荐驱动。"""
         direct = str(profile.get("recommended_driver") or "").strip()
         if direct:
             return direct

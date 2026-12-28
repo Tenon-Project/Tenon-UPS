@@ -1,3 +1,4 @@
+"""将 ups_guard.py 注入各架构 NUT 运行包并重算摘要、刷新文件级清单。"""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +13,7 @@ import tempfile
 
 
 def package_guard(dist: Path, guard: Path) -> None:
+    """把守卫脚本编译校验后替换进每个架构归档的 bin/ups-guard，原子回写 dist。"""
     script = guard.read_bytes()
     compile(script, str(guard), "exec")
     manifest_path = dist / "manifest.json"

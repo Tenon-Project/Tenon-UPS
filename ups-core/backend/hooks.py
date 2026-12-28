@@ -1,4 +1,4 @@
-"""UPS Core 跨插件 API、领域事件监听与生命周期 Hook 声明。"""
+"""UPS Core cross-plugin APIs, domain event listeners, and lifecycle hook declarations."""
 from __future__ import annotations
 
 from collections.abc import Mapping

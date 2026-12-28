@@ -1,7 +1,8 @@
-"""UPS Core 请求/查询参数的类型化严格校验器。
+"""Typed strict validators for UPS Core request bodies and query parameters.
 
-所有 HTTP / plugin_api 输入在进入 service 层前必须经过本模块校验，
-默认拒绝任何未声明字段与非法枚举，并构造冻结 dataclass。
+Every HTTP / plugin_api input must pass through this module before reaching the
+service layer; undeclared fields and invalid enum values are rejected by default,
+and frozen dataclasses are built from the validated values.
 """
 from __future__ import annotations
 

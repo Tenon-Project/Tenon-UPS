@@ -76,6 +76,15 @@ from .redundancy_service import (
 from .telemetry_service import extract_int_var, extract_numeric_var, publish_ups_status_stream
 
 def _load_json(raw: object, default: object) -> object:
+    """把可能是 JSON 字符串或已解析对象的字段安全转为对象，失败回退默认值。
+
+    Args:
+        raw: 原始字段值。
+        default: 解析失败或类型不符时返回的默认值。
+
+    Returns:
+        解析后的列表或字典对象，或 default。
+    """
     if isinstance(raw, (list, dict)):
         return raw
     if isinstance(raw, str) and raw.strip():
@@ -87,7 +96,17 @@ def _load_json(raw: object, default: object) -> object:
 
 
 def _report_approval_result(action: RecordDTO, state: str) -> None:
-    """保护动作进入终态后向 Guard 回报最终结果。"""
+    """保护动作进入终态后向审批中心回报最终结果。
+
+    动作未绑定审批标识时跳过；回报失败不影响动作状态落盘。
+
+    Args:
+        action: 保护动作 ActionExecution 记录。
+        state: 动作终态状态值。
+
+    Returns:
+        无返回值。
+    """
     fields = action.fields
     result = _load_json(fields.get("result_json"), {})
     if not isinstance(result, dict):
@@ -108,6 +127,14 @@ def _report_approval_result(action: RecordDTO, state: str) -> None:
 
 
 def _iso_or_none(value: object) -> str | None:
+    """把时间或任意字段值归一为 ISO 字符串，空值返回 None。
+
+    Args:
+        value: 原始字段值。
+
+    Returns:
+        字符串形式的值；None 或空串时返回 None。
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -116,6 +143,14 @@ def _iso_or_none(value: object) -> str | None:
 
 
 def _read_recovery_debounce_seconds(ctx: PluginContext) -> int:
+    """读取市电恢复去抖时长配置，取值夹逼在 0..3600 秒。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        去抖秒数；配置缺失或非法时返回默认值。
+    """
     try:
         raw = ctx.settings.get("recovery_debounce_seconds")
         if raw is not None:
@@ -126,7 +161,16 @@ def _read_recovery_debounce_seconds(ctx: PluginContext) -> int:
 
 
 def read_hook_whitelist(ctx: PluginContext) -> tuple[str, ...]:
-    """读取管理员在系统设置中预登记的 Hook 绝对路径白名单。"""
+    """读取管理员在系统设置中预登记的 Hook 可执行路径白名单。
+
+    支持列表、JSON 数组字符串、逗号或换行分隔三种配置写法，结果按出现顺序去重。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        白名单路径元组；未配置或读取失败时为空元组。
+    """
     try:
         raw = ctx.settings.get(HOOK_WHITELIST_SETTING_KEY)
     except Exception:
@@ -158,6 +202,15 @@ def _validate_policy_hooks_against_whitelist(
     ctx: PluginContext,
     rules: Sequence[PolicyRuleInput],
 ) -> None:
+    """按白名单校验策略规则中声明的 Hook 可执行路径。
+
+    Args:
+        ctx: 插件请求上下文。
+        rules: 待校验的策略规则序列。
+
+    Raises:
+        ValidationInputError: Hook 路径不在白名单内或形态非法。
+    """
     whitelist = read_hook_whitelist(ctx)
     for rule in rules:
         if rule.action_kind == "run_hook":
@@ -166,7 +219,16 @@ def _validate_policy_hooks_against_whitelist(
 
 
 def _toposort_policy_rules(rules: Sequence[PolicyRuleInput]) -> list[PolicyRuleInput]:
-    """按依赖 DAG 与 (priority, order_index) 对策略规则拓扑排序。"""
+    """按依赖关系与 (priority, order_index) 对策略规则做拓扑排序。
+
+    依赖无法满足时（存在环）退化为按优先级顺序排列，保证不丢规则。
+
+    Args:
+        rules: 待排序的策略规则序列。
+
+    Returns:
+        排序后的规则列表。
+    """
     by_id = {r.rule_id: r for r in rules}
     remaining = set(by_id.keys())
     ordered: list[PolicyRuleInput] = []
@@ -186,6 +248,17 @@ def _toposort_policy_rules(rules: Sequence[PolicyRuleInput]) -> list[PolicyRuleI
 
 
 def _extract_rule_fields(rec: RecordDTO) -> dict[str, object]:
+    """把 PolicyRule 记录摊平为统一规则视图，兼容两种历史 JSON 布局。
+
+    新版布局把延时、优先级与依赖放在 action_params_json 中，旧版放在
+    trigger_expr_json 中，此处按是否存在 params 子对象自动判别。
+
+    Args:
+        rec: PolicyRule 记录 DTO。
+
+    Returns:
+        含触发器、动作、延时、优先级与依赖标识的字典。
+    """
     f = rec.fields
     trig = _load_json(f.get("trigger_expr_json"), {})
     if not isinstance(trig, dict):
@@ -222,6 +295,15 @@ def _extract_rule_fields(rec: RecordDTO) -> dict[str, object]:
 
 
 def _serialize_policy(policy: RecordDTO, rules: Sequence[RecordDTO]) -> dict[str, object]:
+    """把保护策略记录与其规则列表序列化为接口响应结构。
+
+    Args:
+        policy: ProtectionPolicy 记录 DTO。
+        rules: 该策略关联的规则记录序列。
+
+    Returns:
+        可序列化字典，规则按 order_index 升序排列。
+    """
     f = policy.fields
     target_ids = _load_json(f.get("target_ups_ids_json"), [])
     serialized_rules = [_extract_rule_fields(r) for r in rules]
@@ -241,6 +323,14 @@ def _serialize_policy(policy: RecordDTO, rules: Sequence[RecordDTO]) -> dict[str
 
 
 def _serialize_action_execution(rec: RecordDTO) -> dict[str, object]:
+    """把保护动作执行记录序列化为精简视图。
+
+    Args:
+        rec: ActionExecution 记录 DTO。
+
+    Returns:
+        含动作标识、目标、状态与错误信息的字典。
+    """
     f = rec.fields
     return {
         "id": str(rec.key.id),
@@ -253,6 +343,15 @@ def _serialize_action_execution(rec: RecordDTO) -> dict[str, object]:
 
 
 def _serialize_protection_run(run: RecordDTO, actions: Sequence[RecordDTO]) -> dict[str, object]:
+    """把保护运行记录与其动作列表序列化为接口响应结构。
+
+    Args:
+        run: ProtectionRun 记录 DTO。
+        actions: 该运行关联的动作记录序列。
+
+    Returns:
+        可序列化字典，含运行状态与动作明细。
+    """
     f = run.fields
     return {
         "id": str(run.key.id),
@@ -267,7 +366,15 @@ def _serialize_protection_run(run: RecordDTO, actions: Sequence[RecordDTO]) -> d
 
 
 def list_policies(ctx: PluginContext, filters: PolicyListFilter) -> dict[str, object]:
-    """分页查询保护策略及其关联规则列表。"""
+    """分页查询保护策略及其关联规则列表，按创建时间倒序返回。
+
+    Args:
+        ctx: 插件请求上下文。
+        filters: 列表筛选条件，含启用开关与分页参数。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+    """
     q_filters: list[DataFilter] = []
     if filters.enabled is not None:
         q_filters.append(DataFilter("enabled", "eq", filters.enabled))
@@ -299,6 +406,17 @@ def _create_rules_in_tx(
     rules: Sequence[PolicyRuleInput],
     idem_prefix: str,
 ) -> list[RecordDTO]:
+    """在同一事务内按拓扑顺序创建策略规则，并把临时规则标识映射为真实主键。
+
+    Args:
+        tx: 事务对象，需提供 repository 方法。
+        policy_id: 所属保护策略标识。
+        rules: 待创建的规则输入序列。
+        idem_prefix: 幂等键前缀。
+
+    Returns:
+        已创建的规则记录列表，顺序与拓扑排序结果一致。
+    """
     ordered_rules = _toposort_policy_rules(rules)
     id_map: dict[str, str] = {}
     created_records: list[RecordDTO] = []
@@ -338,7 +456,22 @@ def create_policy(
     data: PolicyCreateInput,
     idempotency_key: str,
 ) -> tuple[dict[str, object], bool]:
-    """原子创建 ProtectionPolicy 与 PolicyRule 列表，并在提交后下发策略快照。"""
+    """在同一事务内原子创建保护策略与其规则列表，提交后下发签名策略快照。
+
+    幂等命中时不重复创建规则，直接读取既有规则返回。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        data: 策略创建参数，含作用域、目标设备与规则列表。
+        idempotency_key: 客户端幂等键，为空时自动生成。
+
+    Returns:
+        二元组，分别为策略视图与是否为本次新建。
+
+    Raises:
+        ValidationInputError: 规则中的 Hook 路径不在白名单内。
+    """
     _validate_policy_hooks_against_whitelist(ctx, data.rules)
     idem_key = (idempotency_key or uuid4().hex).strip()
     rule_records: list[RecordDTO] = []
@@ -397,7 +530,24 @@ def update_policy(
     policy_id: str,
     data: PolicyUpdateInput,
 ) -> dict[str, object]:
-    """CAS 更新保护策略及关联规则列表，并在事务提交后同步策略快照。"""
+    """按 CAS 版本号更新保护策略；传入规则列表时整体替换关联规则。
+
+    规则替换在同一事务内先删后建，提交后同步签名策略快照。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        policy_id: 保护策略标识。
+        data: 策略更新参数，含期望版本号与可选规则列表。
+
+    Returns:
+        更新后的策略视图字典。
+
+    Raises:
+        UpsNotFoundError: 策略不存在。
+        UpsConflictError: 版本号冲突。
+        ValidationInputError: 规则中的 Hook 路径不在白名单内。
+    """
     existing = ctx.data.repository("ProtectionPolicy").get(key=RecordKey(policy_id))
     if existing is None:
         raise UpsNotFoundError(f"保护策略不存在: {policy_id}")
@@ -469,7 +619,18 @@ def delete_policy(
     policy_id: str,
     expected_version: int | None = None,
 ) -> None:
-    """删除保护策略及其规则（支持 CAS version 校验）。"""
+    """在同一事务内删除保护策略及其全部关联规则，并提交后同步策略快照。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        policy_id: 保护策略标识。
+        expected_version: 期望版本号，为 None 时按当前版本删除。
+
+    Raises:
+        UpsNotFoundError: 策略不存在。
+        UpsConflictError: 版本号冲突。
+    """
     existing = ctx.data.repository("ProtectionPolicy").get(key=RecordKey(policy_id))
     if existing is None:
         raise UpsNotFoundError(f"保护策略不存在: {policy_id}")
@@ -493,7 +654,15 @@ def delete_policy(
 
 
 def list_protection_runs(ctx: PluginContext, filters: ProtectionRunFilter) -> dict[str, object]:
-    """查询保护策略执行历史及每条动作状态。"""
+    """分页查询保护策略执行历史，并附带每次运行的动作明细。
+
+    Args:
+        ctx: 插件请求上下文。
+        filters: 历史筛选条件，含设备、策略、状态与分页参数。
+
+    Returns:
+        含 items 列表与 total 总数的字典。
+    """
     q_filters: list[DataFilter] = []
     if filters.ups_id:
         q_filters.append(DataFilter("ups_id", "eq", filters.ups_id))
@@ -537,6 +706,20 @@ def _notify_nodes_cancel_protection(
     node_uuids: Sequence[str],
     reason: str,
 ) -> None:
+    """通过驱动 Hook 通知节点取消正在进行的保护动作（终止延时关机）。
+
+    节点标识去重后逐个通知，单节点失败不影响其余节点。
+
+    Args:
+        ctx: 插件请求上下文。
+        run_id: 保护运行标识。
+        ups_id: 触发保护的 UPS 标识。
+        node_uuids: 需要通知的节点标识序列。
+        reason: 取消原因说明。
+
+    Returns:
+        无返回值。
+    """
     for node_uuid in dict.fromkeys(str(n) for n in node_uuids if str(n).strip()):
         try:
             actions = read_all(ctx.data.repository("ActionExecution"), DataQuery(filters=(DataFilter("run_id", "eq", run_id),))).records
@@ -554,6 +737,18 @@ def _notify_nodes_cancel_protection(
 
 
 def _cancel_action_changes(action, reason):
+    """推导单条保护动作的取消字段变更集，无需变更时返回空字典。
+
+    处于待执行态的动作直接标记取消；停止任务类动作若仍持有维护租约，
+    额外标记待释放以便后续巡检回收。
+
+    Args:
+        action: ActionExecution 记录 DTO。
+        reason: 取消原因说明。
+
+    Returns:
+        待写入的字段变更字典；无需变更时为空字典。
+    """
     changes = {}
     state = str(action.fields.get("state") or "")
     if state in {"pending", "scheduled", "queued"} or state == "running" and action.fields.get("action_kind") == "stop_tasks":
@@ -565,6 +760,15 @@ def _cancel_action_changes(action, reason):
 
 
 def _enqueue_lease_release(ctx, run_id):
+    """把维护租约清理任务投递到队列，入队失败时交由巡检重试。
+
+    Args:
+        ctx: 插件请求上下文。
+        run_id: 保护运行标识。
+
+    Returns:
+        无返回值。
+    """
     from .recovery_service import RELEASE_TASK
     try:
         ctx.workers.enqueue("default", RELEASE_TASK, {"run_id": run_id}, idempotency_key=f"release-leases:{run_id}")
@@ -579,7 +783,22 @@ def cancel_protection_run(
     run_id: str,
     reason: str = "",
 ) -> dict[str, object]:
-    """取消尚未执行的动作，通知节点 ups-guard 终止延时关机。"""
+    """取消保护运行中尚未执行的动作，并通知节点终止延时关机。
+
+    在事务内改状态、事务外投递租约清理与节点取消通知，最后发布事件与审计。
+
+    Args:
+        ctx: 插件请求上下文。
+        actor_user_id: 操作者用户标识，用于审计。
+        run_id: 保护运行标识。
+        reason: 取消原因，缺省为 manual_cancel。
+
+    Returns:
+        取消后的保护运行视图，含最终动作明细。
+
+    Raises:
+        UpsNotFoundError: 保护运行记录不存在。
+    """
     run_rec = ctx.data.repository("ProtectionRun").get(key=RecordKey(run_id))
     if run_rec is None:
         raise UpsNotFoundError(f"保护运行记录不存在: {run_id}")
@@ -654,6 +873,24 @@ def _rule_matches_trigger(
     battery_runtime_seconds: int | None,
     ups_load: float | None,
 ) -> bool:
+    """判断单条规则的触发条件在当前遥测状态下是否成立。
+
+    支持六种触发类型：电池供电、低电量、剩余续航不足、过载、故障与通信失联；
+    未识别的触发类型一律返回 False。
+
+    Args:
+        trigger_kind: 触发类型标识。
+        trigger_params: 触发参数字典，含阈值配置。
+        parsed: 解析后的 UPS 状态对象。
+        summary_status: 统一汇总状态枚举值。
+        conn_state: 连接有效性状态。
+        battery_charge: 电池电量百分比。
+        battery_runtime_seconds: 电池剩余续航秒数。
+        ups_load: UPS 负载百分比。
+
+    Returns:
+        触发条件成立返回 True。
+    """
     if trigger_kind == "on_battery":
         return parsed.is_on_battery or summary_status == UpsSummaryStatus.ON_BATTERY.value
     if trigger_kind == "low_battery":
@@ -681,6 +918,17 @@ def _rule_matches_trigger(
 
 
 def _policy_applies_to_ups(policy: RecordDTO, ups_id: str) -> bool:
+    """判断保护策略是否作用于指定 UPS。
+
+    停用策略一律不生效；全局作用域恒生效；设备作用域需命中目标清单。
+
+    Args:
+        policy: ProtectionPolicy 记录 DTO。
+        ups_id: 待判断的 UPS 标识。
+
+    Returns:
+        策略适用返回 True。
+    """
     f = policy.fields
     if not bool(f.get("enabled", True)):
         return False
@@ -701,6 +949,20 @@ def _send_protection_alert(
     level: str,
     idempotency_key: str,
 ) -> None:
+    """向全部可见用户推送保护告警站内消息。
+
+    用户查询或消息发送失败时静默跳过，不影响保护动作主流程。
+
+    Args:
+        ctx: 插件请求上下文。
+        title: 消息标题，截断至 100 字符。
+        content: 消息正文，截断至 2000 字符。
+        level: 消息级别。
+        idempotency_key: 幂等键，避免同一告警重复推送。
+
+    Returns:
+        无返回值。
+    """
     try:
         users_resp = ctx.users.list_visible(page=1, page_size=100)
         user_ids = [int(u.user_id) for u in users_resp.users]
@@ -731,7 +993,21 @@ def _execute_single_action(
     trigger_reason: str,
     action_rec: RecordDTO,
 ) -> tuple[str, str, dict[str, object]]:
-    """在数据库事务外执行单条保护动作，返回 `(state, error_message, result_json)`。"""
+    """在数据库事务之外执行单条保护动作，覆盖告警、停任务、停虚机、关机与 Hook。
+
+    所有外部副作用（事件、消息、维护窗口、节点 Hook）都在此完成，
+    调用方负责把返回值写回动作记录。
+
+    Args:
+        ctx: 插件请求上下文。
+        run_id: 保护运行标识。
+        ups_id: 触发保护的 UPS 标识。
+        trigger_reason: 触发原因说明。
+        action_rec: 待执行的动作 ActionExecution 记录。
+
+    Returns:
+        三元组，分别为动作状态、错误码与结果载荷字典。
+    """
     af = action_rec.fields
     action_id = str(action_rec.key.id)
     action_kind = str(af.get("action_kind") or "")
@@ -889,7 +1165,20 @@ def _cancel_runs_on_recovery_if_debounced(
     is_healthy_ol: bool,
     now_dt: datetime,
 ) -> list[dict[str, object]]:
-    """根据市电恢复去抖状态更新或取消活跃 ProtectionRun（事务内仅改 DB，取消通知放事务外）。"""
+    """按市电恢复去抖状态更新或取消活跃的保护运行。
+
+    市电不稳定时清零稳定起点；稳定时长达到去抖窗口后取消运行并收集取消通知，
+    节点通知与租约清理放到事务之外执行。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        is_healthy_ol: 当前是否处于健康的在线供电状态。
+        now_dt: 判定基准时间。
+
+    Returns:
+        需要在事务外发送取消通知的运行信息字典列表。
+    """
     debounce_seconds = _read_recovery_debounce_seconds(ctx)
     now_ts = now_dt.timestamp()
     active_runs = ctx.data.repository("ProtectionRun").list(
@@ -992,7 +1281,19 @@ def _execute_due_actions_for_run(
     run_id: str,
     now_dt: datetime,
 ) -> None:
-    """在事务外执行指定 ProtectionRun 中所有已到期且依赖满足的动作，再入事务回写状态。"""
+    """在事务之外推进指定保护运行中已到期且依赖满足的动作，随后入事务回写状态。
+
+    运行处于终态或市电已恢复但仍在去抖等待期时暂停派发；对 running 状态的动作
+    先查询维护窗口或节点确认结果，再决定是否落终态。
+
+    Args:
+        ctx: 插件请求上下文。
+        run_id: 保护运行标识。
+        now_dt: 判定基准时间。
+
+    Returns:
+        无返回值；动作状态变更直接写回数据库。
+    """
     run_rec = ctx.data.repository("ProtectionRun").get(key=RecordKey(run_id))
     if run_rec is None:
         return
@@ -1042,6 +1343,7 @@ def _execute_due_actions_for_run(
                 action_rule_by_id[aid] = rid
 
     def _rule_deps_satisfied(deps: object) -> bool:
+        """判断规则声明的依赖规则是否均已到达可放行的终态。"""
         if not isinstance(deps, list) or not deps:
             return True
         rule_states: dict[str, set[str]] = {}
@@ -1262,7 +1564,23 @@ def evaluate_protection_on_snapshot(
     conn_state: str,
     now_dt: datetime,
 ) -> list[str]:
-    """在快照入库后评估关联保护策略：处理市电恢复去抖取消或生成 ProtectionRun 并执行动作。"""
+    """在遥测快照入库后评估关联保护策略，驱动保护运行的创建、执行与取消。
+
+    先按市电健康度处理恢复去抖取消，再筛选适用策略、按触发条件匹配规则，
+    结合节点冗余评估结果生成保护运行并推进到期动作。
+
+    Args:
+        ctx: 插件请求上下文。
+        ups_id: UPS 设备标识。
+        snapshot: 驱动上报的遥测快照。
+        parsed: 解析后的 UPS 状态对象。
+        summary_status: 统一汇总状态枚举值。
+        conn_state: 连接有效性状态。
+        now_dt: 判定基准时间。
+
+    Returns:
+        本轮受影响的节点标识列表；无适用策略时为空列表。
+    """
     is_healthy_ol = (
         snapshot.comm_ok
         and conn_state == UpsConnectionState.CONNECTED.value
@@ -1499,7 +1817,18 @@ def evaluate_protection_on_snapshot(
 
 
 def sweep_protection_runs(ctx: PluginContext, *, now: datetime | None = None) -> int:
-    """周期巡检活跃保护运行：推进到期动作并在市电恢复去抖期满后自动取消。"""
+    """周期巡检活跃保护运行：推进到期动作并在市电恢复去抖期满后自动取消。
+
+    同时兜底把仍有 running 动作（排除节点恢复类）的运行纳回巡检范围，
+    并顺带触发维护租约清理扫描。
+
+    Args:
+        ctx: 插件请求上下文。
+        now: 判定基准时间，缺省取当前 UTC 时间。
+
+    Returns:
+        本轮巡检的活跃保护运行数量。
+    """
     ref_now = now or datetime.now(timezone.utc)
     from .recovery_service import sweep_workload_lease_cleanup
     sweep_workload_lease_cleanup(ctx)
@@ -1555,6 +1884,14 @@ def sweep_protection_runs(ctx: PluginContext, *, now: datetime | None = None) ->
 
 
 def _get_or_create_policy_hmac_key(ctx: PluginContext) -> str:
+    """读取策略快照签名密钥，不存在时生成并写入密钥库。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        用于 HMAC-SHA256 签名的密钥字符串。
+    """
     try:
         resolved = ctx.secrets.resolve(SECRET_NAMESPACE, POLICY_HMAC_SECRET_KEY)
         if isinstance(resolved, SecretResolveResult):
@@ -1578,6 +1915,19 @@ def _get_or_create_policy_hmac_key(ctx: PluginContext) -> str:
 
 
 def _next_policy_snapshot_version(ctx: PluginContext) -> int:
+    """以乐观锁自增并返回下一个策略快照版本号。
+
+    并发竞争时最多重试 8 次，仍失败则抛出版本冲突。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        单调递增的快照版本号。
+
+    Raises:
+        UpsConflictError: 版本记录丢失或竞争持续繁忙。
+    """
     repository = ctx.data.repository("PolicySnapshotState")
     key = RecordKey(str(uuid5(NAMESPACE_URL, "ups-core:policy-snapshot-sequence")))
     state = repository.get(key=key)
@@ -1601,7 +1951,15 @@ def _next_policy_snapshot_version(ctx: PluginContext) -> int:
 
 
 def compute_policy_signature(signable: Mapping[str, object], hmac_key: str) -> str:
-    """对策略快照载荷计算标准 HMAC-SHA256 十六进制签名。"""
+    """对策略快照载荷计算标准 HMAC-SHA256 十六进制签名。
+
+    Args:
+        signable: 待签名的规范化载荷映射。
+        hmac_key: 签名密钥字符串。
+
+    Returns:
+        十六进制签名字符串。
+    """
     canonical = json.dumps(signable, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hmac.new(hmac_key.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -1611,6 +1969,16 @@ def _resolve_nut_lb_thresholds(
     conn: RecordDTO | None,
     shutdown_seconds: int,
 ) -> tuple[int, int]:
+    """推导下发给 NUT 的低电量（LB）阈值，保证早于宿主保护动作触发。
+
+    Args:
+        cap: UPS 能力记录，可为 None。
+        conn: UPS 接入连接记录，可为 None，其参数可覆盖默认阈值。
+        shutdown_seconds: 节点关机延时秒数，用于推算续航阈值。
+
+    Returns:
+        二元组，分别为低电量百分比阈值与低续航秒数阈值。
+    """
     lb_charge = 15
     lb_runtime = max(60, min(180, int(shutdown_seconds)))
     if conn is not None:
@@ -1643,7 +2011,21 @@ def sync_protection_policy_snapshots(
     *,
     target_node_uuid: str = "",
 ) -> dict[str, object]:
-    """生成并签名下发保护策略快照（强制 guard 阈值早于 NUT LB 阈值）。"""
+    """生成并签名下发保护策略快照，强制宿主保护阈值早于 NUT 低电量阈值。
+
+    快照按节点维度聚合供电馈线、电源需求、策略与规则，并附带签名与版本号，
+    供节点侧 ups-guard 离线校验后执行。
+
+    Args:
+        ctx: 插件请求上下文。
+        target_node_uuid: 仅下发指定节点的快照，为空时下发全部节点。
+
+    Returns:
+        含下发节点数、策略版本与签名的结果字典。
+
+    Raises:
+        UpsConflictError: 快照版本自增持续竞争失败。
+    """
     conns = read_all(ctx.data.repository("UpsConnection"), DataQuery(page=1, page_size=100)).records
     caps = read_all(ctx.data.repository("UpsCapability"), DataQuery(page=1, page_size=100)).records
     feeds = read_all(ctx.data.repository("PowerFeed"), DataQuery(page=1, page_size=100)).records
@@ -1851,6 +2233,14 @@ def sync_protection_policy_snapshots(
 
 
 def _sync_policy_quietly(ctx: PluginContext) -> None:
+    """静默触发策略快照同步，异常不影响主业务流程。
+
+    Args:
+        ctx: 插件请求上下文。
+
+    Returns:
+        无返回值。
+    """
     try:
         sync_protection_policy_snapshots(ctx)
     except Exception:
