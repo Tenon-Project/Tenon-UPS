@@ -13,6 +13,7 @@ serializers = load_plugin_module("ups-core", "serializers")
 
 
 def test_routes_declare_least_privilege_permissions() -> None:
+    """校验各路由声明的权限符合最小授权：查询用 view，控制类操作单独用 control。"""
     declared = {
         (tuple(route_spec["methods"]), route_spec["path"]): route_spec.get("permission")
         for route_spec in plugin_app.plugin._hook_routes
@@ -28,6 +29,7 @@ def test_routes_declare_least_privilege_permissions() -> None:
 
 
 def test_unknown_fields_and_invalid_enums_rejected(ups_host) -> None:
+    """校验未知字段、非法枚举、非法查询参数与畸形 JSON 均被 400 拒绝。"""
     host, ctx = ups_host
 
     bad_create = routes.route_devices_create(
@@ -71,6 +73,7 @@ def test_unknown_fields_and_invalid_enums_rejected(ups_host) -> None:
 
 
 def test_snmp_and_nut_secrets_never_leak_to_db_audit_or_response(ups_host) -> None:
+    """校验 SNMP 与 NUT 明文凭据不出现在响应、数据库、审计与事件中，且随删除清理。"""
     host, ctx = ups_host
     secret_community = "UltraSecretCommunity!99"
     secret_auth = "AuthPass#8877"
@@ -138,6 +141,7 @@ def test_snmp_and_nut_secrets_never_leak_to_db_audit_or_response(ups_host) -> No
 
 
 def test_idempotency_cas_conflict_and_consistent_404(ups_host) -> None:
+    """校验幂等键复用返回同一资源、版本冲突返回 409，且各接口 404 结构一致。"""
     host, ctx = ups_host
     payload = {
         "name": "Idempotent-UPS",
@@ -170,6 +174,7 @@ def test_idempotency_cas_conflict_and_consistent_404(ups_host) -> None:
 
 
 def test_discover_validation_boundaries_and_report_unknown_fields_rejected(ups_host) -> None:
+    """校验发现接口的参数边界，以及驱动上报载荷的未知字段被拒绝。"""
     host, ctx = ups_host
     hooks = load_plugin_module("ups-core", "hooks")
 
