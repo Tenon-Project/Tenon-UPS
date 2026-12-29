@@ -1,4 +1,4 @@
-"""UPS Core cross-plugin APIs, domain event listeners, and lifecycle hook declarations."""
+"""UPS Core 跨插件 API、域事件监听与生命周期 Hook 声明。"""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -51,25 +51,30 @@ from .services.vendor_service import (
 
 @scheduler_job(id="validity-sweep", schedule={"interval_seconds": 10}, task_type=VALIDITY_SWEEP_TASK_TYPE, payload={}, single_instance=True)
 def schedule_validity_sweep() -> None:
+    """每 10 秒调度一次连接有效性巡检 Worker。"""
     return None
 
 
 @scheduler_job(id="daily-health", schedule={"interval_seconds": 86400}, task_type=DAILY_HEALTH_SCAN_TASK_TYPE, payload={}, single_instance=True)
 def schedule_daily_health() -> None:
+    """每 24 小时调度一次每日健康扫描 Worker。"""
     return None
 
 
 @scheduler_job(id="scheduled-tests", schedule={"interval_seconds": 60}, task_type=SCHEDULED_TEST_SWEEP_TASK_TYPE, payload={}, single_instance=True)
 def schedule_tests() -> None:
+    """每 60 秒调度一次定时测试扫描 Worker。"""
     return None
 
 
 def _active_ctx() -> PluginContext:
+    """返回当前插件上下文（供 API 处理器复用）。"""
     return get_context()
 
 
 @plugin_api(name="ups.driver.delegate_secret")
 def api_driver_delegate_secret(_ctx, payload: Mapping[str, object]) -> dict[str, object]:
+    """供驱动插件申请代理注入 UPS 连接凭据（不落明文）。"""
     from .services.secret_service import delegate_connection_secret
     return delegate_connection_secret(_active_ctx(), payload, get_caller_plugin_id())
 

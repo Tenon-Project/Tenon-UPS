@@ -86,6 +86,7 @@ def test_vm_shutdown_requires_final_confirmation(tmp_path, monkeypatch):
     virsh.touch()
     calls = []
     def run(argv, **kwargs):
+        """伪造 subprocess.run：记录 virsh 调用并让 destroy 返回失败。"""
         calls.append(argv)
         return subprocess.CompletedProcess(argv, 1 if "destroy" in argv else 0, stdout="guest-one\n", stderr="")
     monkeypatch.setattr(guard.subprocess, "run", run)
@@ -102,6 +103,7 @@ def test_wake_node_is_idempotent_and_rejects_unknown_fields(tmp_path):
     calls = []
 
     async def send(**kwargs):
+        """伪造 WOL 发包并记录调用次数，用于幂等断言。"""
         calls.append(kwargs)
         return {"ok": True}
 
@@ -818,6 +820,7 @@ def test_host_scanner_limits_serial_ports_and_reads_ini(nut_env, monkeypatch):
     calls = []
 
     def scan(req):
+        """伪造 nut-scanner 执行：记录参数并回显串口设备 ini 输出。"""
         calls.append(req.args)
         return {"exit_code": 0, "stdout": '[nutdev-serial1]\ndriver = "blazer_ser"\nport = "/dev/ttyUSB1"'}
 
@@ -839,6 +842,7 @@ def test_serial_probe_requires_real_response(nut_env, monkeypatch):
     monkeypatch.setattr(nut_env.ctx.storage, "read", lambda name:
                         '{"/dev/ttyUSB1":{"driver":"blazer_ser","manufacturer":"Santak"}}')
     def scan(req):
+        """伪造 blazer_ser 串口探测执行：断言驱动与参数并回显 ups.status。"""
         assert req.executable == "libexec/blazer_ser"
         assert req.args[-2:] == ("-d", "1")
         return {"exit_code": 0, "stdout": "ups.status: OL"}
@@ -849,6 +853,7 @@ def test_serial_probe_requires_real_response(nut_env, monkeypatch):
     assert manager.run_host_scanner(access_mode="host", scan_usb=False) == ()
 
     def read(name):
+        """伪造存储读取：ups.conf 返回 ini 内容，其余返回串口画像 JSON。"""
         if name == "nut_conf/ups.conf":
             return '[ups_test]\n  port = /dev/ttyUSB1\n'
         return '{"/dev/ttyUSB1":{"driver":"blazer_ser"}}'

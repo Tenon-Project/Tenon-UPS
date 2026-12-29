@@ -1,9 +1,8 @@
-"""Cross-plugin contract definitions for the UPS VendorProfilePort.
+"""UPS VendorProfilePort 的跨插件契约定义。
 
-Each vendor plugin (ups-vendor-apc / dell / huawei / santak) carries only declarative
-identification rules, NUT driver parameter templates, device quirks, and status/alarm
-code mappings, and exposes matching and parameter-template capabilities to ups-core
-through VendorProfilePort.
+每个厂商插件（ups-vendor-apc / dell / huawei / santak）只携带声明式的设备识别规则、
+NUT 驱动参数模板、设备 quirks 与状态/告警码映射，并通过 VendorProfilePort
+向 ups-core 暴露匹配与参数模板能力。
 """
 from __future__ import annotations
 
@@ -14,6 +13,7 @@ from typing import Protocol, runtime_checkable
 
 
 def _validate_scalar_params(raw: object) -> None:
+    """校验驱动模板参数：键非空且值只允许 str/int/float/bool。"""
     if not isinstance(raw, Mapping):
         raise ValueError("VendorDriverTemplate.params 必须是映射对象")
     for key, value in raw.items():
@@ -25,6 +25,7 @@ def _validate_scalar_params(raw: object) -> None:
 
 
 def _freeze_scalar_params(raw: object) -> Mapping[str, str | int | float | bool]:
+    """校验后返回键去空白的只读参数映射（None 视为空映射）。"""
     if raw is None:
         return MappingProxyType({})
     _validate_scalar_params(raw)
@@ -44,6 +45,7 @@ class VendorIdentity:
     bus_type: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：所有身份字段必须为字符串类型。"""
         for field_name, val in (
             ("usb_vid", self.usb_vid),
             ("usb_pid", self.usb_pid),
@@ -93,6 +95,7 @@ class VendorDriverTemplate:
     priority: int = 100
 
     def __post_init__(self) -> None:
+        """构造后校验：接入模式合法、transport/driver 非空、params 为标量映射。"""
         if self.access_mode not in {"host", "node", "network"}:
             raise ValueError(f"VendorDriverTemplate.access_mode 非法: {self.access_mode!r}")
         if not isinstance(self.transport, str) or not self.transport.strip():
@@ -139,6 +142,7 @@ class VendorStatusMapping:
     description_en: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：raw_code/unified_status 非空且告警级别在白名单内。"""
         if not isinstance(self.raw_code, str) or not self.raw_code.strip():
             raise ValueError("VendorStatusMapping.raw_code 不能为空")
         if not isinstance(self.unified_status, str) or not self.unified_status.strip():
@@ -223,6 +227,7 @@ class VendorProfileSpec:
     notes: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：vendor_id/plugin_id/display_name 均不能为空。"""
         if not isinstance(self.vendor_id, str) or not self.vendor_id.strip():
             raise ValueError("VendorProfileSpec.vendor_id 不能为空")
         if not isinstance(self.plugin_id, str) or not self.plugin_id.strip():
@@ -324,9 +329,11 @@ class VendorProfilePort(Protocol):
     """厂商画像插件跨插件标准端口契约。"""
 
     def profile(self) -> VendorProfileSpec:
+        """返回本厂商的完整配置画像。"""
         ...
 
     def match(self, identity: VendorIdentity) -> VendorMatchResult:
+        """按硬件/SNMP 身份信息匹配本厂商画像。"""
         ...
 
 

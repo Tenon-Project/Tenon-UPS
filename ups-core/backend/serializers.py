@@ -1,8 +1,7 @@
-"""Typed strict validators for UPS Core request bodies and query parameters.
+"""UPS Core 请求体与查询参数的类型化严格校验器。
 
-Every HTTP / plugin_api input must pass through this module before reaching the
-service layer; undeclared fields and invalid enum values are rejected by default,
-and frozen dataclasses are built from the validated values.
+所有 HTTP / plugin_api 输入必须先经过本模块才能到达服务层；
+未声明字段与非法枚举值默认被拒绝，校验通过后才构造冻结 dataclass。
 """
 from __future__ import annotations
 
@@ -71,11 +70,13 @@ class ValidationInputError(ValueError):
     """带有字段级错误明细的输入校验异常。"""
 
     def __init__(self, message: str, *, field_errors: dict[str, list[str]] | None = None) -> None:
+        """记录错误消息与字段级错误明细。"""
         super().__init__(message)
         self.field_errors = field_errors or {}
 
 
 def _reject_unknown_fields(data: Mapping[str, object], allowed: frozenset[str], *, context: str) -> None:
+    """拒绝 allowed 之外的未声明字段（未知字段默认拒绝策略）。"""
     unknown = set(str(key) for key in data.keys()) - allowed
     if unknown:
         sorted_names = ", ".join(sorted(unknown))
@@ -86,6 +87,7 @@ def _reject_unknown_fields(data: Mapping[str, object], allowed: frozenset[str], 
 
 
 def _require_non_empty_str(value: object, *, field: str, max_length: int) -> str:
+    """校验必填字符串：非空、类型精确为 str 且不超过长度上限，返回去空白结果。"""
     if type(value) is not str:
         raise ValidationInputError(f"{field} 必须是字符串", field_errors={field: ["必须是字符串"]})
     cleaned = value.strip()
@@ -97,6 +99,7 @@ def _require_non_empty_str(value: object, *, field: str, max_length: int) -> str
 
 
 def _optional_str(value: object, *, field: str, max_length: int, default: str = "") -> str:
+    """校验可选字符串：None 时返回默认值，否则校验类型与长度。"""
     if value is None:
         return default
     if type(value) is not str:
@@ -108,6 +111,7 @@ def _optional_str(value: object, *, field: str, max_length: int, default: str = 
 
 
 def _optional_bool(value: object, *, field: str, default: bool) -> bool:
+    """校验可选布尔值：None 时返回默认值，其余必须是精确 bool。"""
     if value is None:
         return default
     if type(value) is not bool:
@@ -116,6 +120,7 @@ def _optional_bool(value: object, *, field: str, default: bool) -> bool:
 
 
 def _strict_int(value: object, *, field: str, minimum: int, maximum: int, default: int | None = None) -> int:
+    """校验严格整数：拒绝 bool、限定范围，缺省时用 default（未提供则报必填）。"""
     if value is None:
         if default is not None:
             return default
@@ -131,6 +136,7 @@ def _strict_int(value: object, *, field: str, minimum: int, maximum: int, defaul
 
 
 def _validate_uuid_text(value: object, *, field: str) -> str:
+    """校验 UUID 字符串并返回规范化形式。"""
     text = _require_non_empty_str(value, field=field, max_length=64)
     try:
         return str(UUID(text))
@@ -139,6 +145,7 @@ def _validate_uuid_text(value: object, *, field: str) -> str:
 
 
 def _validate_tags(value: object) -> tuple[str, ...]:
+    """校验标签列表：最多 20 项字符串，去空白去重后返回元组。"""
     if value is None:
         return ()
     if not isinstance(value, list):
@@ -156,6 +163,7 @@ def _validate_tags(value: object) -> tuple[str, ...]:
 
 
 def _validate_params_dict(raw: object) -> Mapping[str, str | int | float | bool]:
+    """校验驱动参数映射：最多 32 项、键非空、值必须为标量，返回只读映射。"""
     if raw is None:
         return MappingProxyType({})
     if not isinstance(raw, Mapping):
@@ -181,6 +189,7 @@ class UpsSecretsInput:
     nut_password: str = field(default="", repr=False)
 
     def has_any(self) -> bool:
+        """判断是否携带任意一项凭据。"""
         return bool(self.community or self.auth_password or self.priv_password or self.nut_password)
 
     def to_secret_payload(self) -> str:
@@ -556,6 +565,7 @@ def parse_delete_ups_payload(raw: object) -> int | None:
 
 
 def _parse_query_int(raw_value: object, *, field: str, default: int, minimum: int, maximum: int) -> int:
+    """解析查询参数中的整数：空值取默认，否则校验类型与范围。"""
     if raw_value is None or str(raw_value).strip() == "":
         return default
     try:
@@ -568,6 +578,7 @@ def _parse_query_int(raw_value: object, *, field: str, default: int, minimum: in
 
 
 def _parse_query_bool(raw_value: object, *, field: str) -> bool | None:
+    """解析查询参数中的布尔值：空值返回 None，支持 true/1/yes 与 false/0/no。"""
     if raw_value is None or str(raw_value).strip() == "":
         return None
     lowered = str(raw_value).strip().lower()
@@ -888,6 +899,7 @@ def validate_dag_dependencies(
     order: list[str] = []
 
     def dfs(node: str) -> None:
+        """深度优先遍历：标记访问中节点以检测环，完成后追加拓扑序。"""
         mark = state.get(node, 0)
         if mark == 1:
             raise ValidationInputError(
@@ -910,6 +922,7 @@ def validate_dag_dependencies(
 
 
 def _validate_json_param_dict(raw: object, *, field: str, max_items: int = 32) -> Mapping[str, object]:
+    """校验 JSON 参数字典：值只允许标量、None 或短标量列表，返回只读映射。"""
     if raw is None:
         return MappingProxyType({})
     if not isinstance(raw, Mapping):
@@ -1233,6 +1246,7 @@ def parse_upsert_node_requirement_payload(raw: object, *, target_node_uuid: str)
 
 
 def _parse_policy_rule_item(raw: object, *, index: int) -> PolicyRuleInput:
+    """校验单条保护策略规则：触发器/动作枚举、hook 路径安全、依赖与版本字段。"""
     if not isinstance(raw, Mapping):
         raise ValidationInputError(f"rules[{index}] 必须是对象", field_errors={"rules": ["规则项必须是对象"]})
     _reject_unknown_fields(raw, _POLICY_RULE_FIELDS, context=f"rules[{index}]")
@@ -1301,6 +1315,7 @@ def _parse_policy_rule_item(raw: object, *, index: int) -> PolicyRuleInput:
 
 
 def _parse_policy_rules_list(raw_rules: object) -> tuple[PolicyRuleInput, ...]:
+    """校验规则列表：非空且不超过 64 条，前置规则必须存在且依赖构成 DAG。"""
     if not isinstance(raw_rules, list) or not raw_rules:
         raise ValidationInputError("rules 必须是非空规则列表", field_errors={"rules": ["至少包含一条规则"]})
     if len(raw_rules) > 64:
@@ -1321,6 +1336,7 @@ def _parse_policy_rules_list(raw_rules: object) -> tuple[PolicyRuleInput, ...]:
 
 
 def _parse_target_ups_ids(raw: object) -> tuple[str, ...]:
+    """校验目标 UPS ID 列表：最多 200 项 UUID，去重后返回元组。"""
     if raw is None:
         return ()
     if not isinstance(raw, list):
@@ -1514,6 +1530,7 @@ def _strict_float(
     maximum: float,
     default: float | None = None,
 ) -> float:
+    """校验严格数值：拒绝 bool、限定范围，缺省时用 default（未提供则报必填）。"""
     if value is None:
         if default is not None:
             return default
@@ -1530,6 +1547,7 @@ def _strict_float(
 
 
 def _optional_date(value: object, *, field: str) -> date | None:
+    """解析可选日期：接受 date/datetime 或 YYYY-MM-DD 字符串，空值返回 None。"""
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -1551,6 +1569,7 @@ def _optional_date(value: object, *, field: str) -> date | None:
 
 
 def _optional_datetime(value: object, *, field: str) -> datetime | None:
+    """解析可选日期时间：接受 datetime 或 ISO 字符串，无时区信息时按 UTC 处理。"""
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -1853,6 +1872,7 @@ def parse_list_maintenance_query(raw: Mapping[str, object]) -> MaintenanceListFi
 
 
 def _normalize_test_type(raw_type: object, *, required: bool = True, default: str = "quick") -> str:
+    """归一化测试类型：小写、instcmd 别名映射，并校验在允许集合内。"""
     if raw_type is None or str(raw_type).strip() == "":
         if not required:
             return default

@@ -1,4 +1,4 @@
-"""UPS Core plugin backend entry: binds lifecycle, routes, cross-plugin hooks, and scheduled workers."""
+"""UPS Core 插件后端入口：绑定生命周期钩子、API 路由、跨插件 Hook 与周期 Worker。"""
 from __future__ import annotations
 
 from src.plugin_sdk import PluginContext
@@ -36,12 +36,14 @@ def validity_sweep_worker(ctx: PluginContext, payload: object) -> dict[str, obje
 
 
 def health_scan_worker(ctx: PluginContext, payload: object) -> dict[str, int]:
+    """健康扫描 Worker：执行每日健康检查与维护建议扫描并返回统计计数。"""
     if payload != {}:
         raise ValueError("invalid_worker_payload")
     return run_daily_health_and_maintenance_scan(ctx)
 
 
 def scheduled_test_worker(ctx: PluginContext, payload: object) -> dict[str, int]:
+    """定时测试 Worker：扫描到期计划并派发测试执行任务，返回统计计数。"""
     if payload != {}:
         raise ValueError("invalid_worker_payload")
     return sweep_scheduled_tests(ctx)
@@ -58,7 +60,9 @@ def on_load(ctx: PluginContext) -> None:
 
 
 def _worker_handler(handler):
+    """把业务 Worker 函数包装为插件 SDK 签名（仅接收 payload）的处理器。"""
     def execute(payload):
+        """以当前插件上下文调用底层 Worker 业务函数。"""
         return handler(get_context(), payload)
     return execute
 

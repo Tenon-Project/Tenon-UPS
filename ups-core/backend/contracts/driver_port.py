@@ -1,11 +1,10 @@
-"""Cross-plugin contract definitions for the UPS DriverPort.
+"""UPS DriverPort 的跨插件契约定义。
 
-Modeled on the training-core / RunnerPort design:
-- Driver plugins declare `provides_driver_kinds` (e.g. `["nut"]`) in plugin.yaml;
-- The core runtime and tests communicate through the `DriverPort` Protocol and frozen
-  dataclass DTOs;
-- Values crossing the plugin boundary are serialized with `to_payload()` / `from_payload()`;
-  plaintext credentials must never be passed.
+参照 training-core / RunnerPort 的设计：
+- 驱动插件在 plugin.yaml 中声明 `provides_driver_kinds`（如 `["nut"]`）；
+- 核心运行时与测试通过 `DriverPort` Protocol 与冻结 dataclass DTO 通信；
+- 跨越插件边界的值通过 `to_payload()` / `from_payload()` 序列化；
+  明文凭据绝不允许传递。
 """
 from __future__ import annotations
 
@@ -22,6 +21,7 @@ ALLOWED_DRIVER_FEATURES: frozenset[str] = frozenset(
 
 
 def _validate_scalar_mapping(raw: object, *, field_name: str) -> None:
+    """校验标量映射：键非空且值只允许 str/int/float/bool。"""
     if not isinstance(raw, Mapping):
         raise ValueError(f"{field_name} 必须是映射对象")
     for key, value in raw.items():
@@ -33,6 +33,7 @@ def _validate_scalar_mapping(raw: object, *, field_name: str) -> None:
 
 
 def _validate_nested_mapping(raw: object, *, field_name: str) -> None:
+    """校验嵌套映射：键非空且每个值必须是映射对象。"""
     if not isinstance(raw, Mapping):
         raise ValueError(f"{field_name} 必须是映射对象")
     for key, value in raw.items():
@@ -44,6 +45,7 @@ def _validate_nested_mapping(raw: object, *, field_name: str) -> None:
 
 
 def _freeze_scalar_mapping(raw: object, *, field_name: str) -> Mapping[str, str | int | float | bool]:
+    """校验后返回键去空白的只读标量映射（None 视为空映射）。"""
     if raw is None:
         return MappingProxyType({})
     _validate_scalar_mapping(raw, field_name=field_name)
@@ -52,6 +54,7 @@ def _freeze_scalar_mapping(raw: object, *, field_name: str) -> Mapping[str, str 
 
 
 def _freeze_nested_mapping(raw: object, *, field_name: str) -> Mapping[str, Mapping[str, object]]:
+    """校验后返回双层只读嵌套映射（None 视为空映射）。"""
     if raw is None:
         return MappingProxyType({})
     _validate_nested_mapping(raw, field_name=field_name)
@@ -75,6 +78,7 @@ class DriverCapability:
     version: str = "1.0.0"
 
     def __post_init__(self) -> None:
+        """构造后校验：kind/display_name 非空、传输方式非空、特性在白名单内。"""
         if not isinstance(self.kind, str) or not self.kind.strip():
             raise ValueError("DriverCapability.kind 不能为空")
         if not isinstance(self.display_name, str) or not self.display_name.strip():
@@ -126,6 +130,7 @@ class DriverTarget:
     poll_interval_seconds: int = 10
 
     def __post_init__(self) -> None:
+        """构造后校验：接入模式合法、node 模式须有 node_uuid、轮询间隔在 1..3600、secret_ref 为合法引用。"""
         if not isinstance(self.ups_id, str) or not self.ups_id.strip():
             raise ValueError("DriverTarget.ups_id 不能为空")
         if self.access_mode not in ALLOWED_ACCESS_MODES:
@@ -194,6 +199,7 @@ class DiscoveredUpsDevice:
     extra: Mapping[str, str | int | float | bool] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
+        """构造后校验：port/driver 非空且 extra 为合法标量映射。"""
         if not isinstance(self.port, str) or not self.port.strip():
             raise ValueError("DiscoveredUpsDevice.port 不能为空")
         if not isinstance(self.driver, str) or not self.driver.strip():
@@ -248,6 +254,7 @@ class DriverDiscoverRequest:
     timeout_seconds: int = 15
 
     def __post_init__(self) -> None:
+        """构造后校验：接入模式合法、超时在 1..120 秒。"""
         if self.access_mode not in ALLOWED_ACCESS_MODES:
             raise ValueError(f"DriverDiscoverRequest.access_mode 非法: {self.access_mode!r}")
         if self.access_mode == "node" and not str(self.node_uuid or "").strip():
@@ -368,6 +375,7 @@ class UpsTelemetrySnapshot:
     error_message: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：ups_id/driver_kind 非空且 variables 为合法标量映射。"""
         if not isinstance(self.ups_id, str) or not self.ups_id.strip():
             raise ValueError("UpsTelemetrySnapshot.ups_id 不能为空")
         if not isinstance(self.driver_kind, str) or not self.driver_kind.strip():
@@ -419,6 +427,7 @@ class DriverCapabilityReport:
     probed_at: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：ups_id/driver_kind 非空且 writable_vars 为合法嵌套映射。"""
         if not isinstance(self.ups_id, str) or not self.ups_id.strip():
             raise ValueError("DriverCapabilityReport.ups_id 不能为空")
         if not isinstance(self.driver_kind, str) or not self.driver_kind.strip():
@@ -463,6 +472,7 @@ class DriverInstcmdRequest:
     idempotency_key: str = ""
 
     def __post_init__(self) -> None:
+        """构造后校验：ups_id/command 非空且 params 为合法标量映射。"""
         if not isinstance(self.ups_id, str) or not self.ups_id.strip():
             raise ValueError("DriverInstcmdRequest.ups_id 不能为空")
         if not isinstance(self.command, str) or not self.command.strip():
@@ -530,21 +540,27 @@ class DriverPort(Protocol):
     """UPS 驱动插件跨插件标准端口契约。"""
 
     def capabilities(self) -> DriverCapability:
+        """返回驱动自身的能力声明。"""
         ...
 
     def discover(self, request: DriverDiscoverRequest) -> DriverDiscoverResult:
+        """按请求发现可用 UPS 设备。"""
         ...
 
     def apply_config(self, target: DriverTarget, *, remove: bool = False) -> DriverApplyConfigResult:
+        """下发驱动配置；remove=True 表示移除配置。"""
         ...
 
     def snapshot(self, target: DriverTarget) -> UpsTelemetrySnapshot:
+        """采集一次 UPS 遥测快照。"""
         ...
 
     def instcmd(self, target: DriverTarget, request: DriverInstcmdRequest) -> DriverInstcmdResult:
+        """向 UPS 下发瞬间控制命令（instcmd）。"""
         ...
 
     def probe_capabilities(self, target: DriverTarget) -> DriverCapabilityReport:
+        """探测 UPS 的变量、instcmd 与可写变量能力。"""
         ...
 
 

@@ -24,6 +24,7 @@ init_mod = load_nut_module("__init__")
 def test_stale_host_data_reports_offline(nut_env, monkeypatch):
     """验证 upsd 返回 DATA-STALE 时快照标记为过期且通信失败。"""
     def list_vars(name):
+        """伪造 upsd 客户端并抛出 DATA-STALE 错误。"""
         raise load_nut_module("nut_client").NutDataStaleError("DATA-STALE")
 
     monkeypatch.setattr(driver_mod, "build_host_nut_client", lambda *a, **kw: SimpleNamespace(list_vars=list_vars))
@@ -135,6 +136,7 @@ def test_capability_read_falls_back_to_individual_budgets(nut_env):
     calls = []
 
     def responder(req):
+        """记录批量命令；命令数超过 1 时抛错以触发逐条回退查询。"""
         calls.append(req.commands)
         if len(req.commands) > 1:
             raise ValueError("响应总行数超过上限")
@@ -152,6 +154,7 @@ def test_host_loopback_transport_and_nut_client_auth_batch(nut_env) -> None:
     captured_batches: list[list[str]] = []
 
     def responder(req):
+        """记录命令批次并回放凭据 OK 与 LIST VAR 变量响应。"""
         cmds = list(req.commands)
         captured_batches.append(cmds)
         responses = []
@@ -233,6 +236,7 @@ def test_driver_service_host_and_snmp_end_to_end(nut_env) -> None:
     batches = []
 
     def loopback(req):
+        """模拟本机 upsd：回放 LIST VAR/RW/CMD 与认证、INSTCMD 的 OK 响应。"""
         batches.append(tuple(req.commands))
         resps = []
         for cmd in req.commands:
@@ -404,6 +408,7 @@ def test_node_mode_uses_node_actions_never_loopback_tcp_and_poll_backoff(nut_env
     svc.apply_config(bad_host_target)
 
     def failing_loopback(_req):
+        """模拟 upsd 超时，用于验证失败退避窗口。"""
         raise TimeoutError("simulated upsd timeout")
 
     nut_env.ctx.host_process.loopback_responder = failing_loopback
@@ -527,6 +532,7 @@ def test_discover_vendor_match_enrichment_node_discover_report_and_ups_id_valida
     orig_call_api = nut_env.ctx.plugins.call_api
 
     def vendor_match_call_api(target_plugin_id: str, api_name: str, payload=None):
+        """伪造 plugins.call_api：对 ups.vendor.match 返回匹配的 apc 画像。"""
         nut_env.ctx.plugins.calls.append((target_plugin_id, api_name, payload))
         if api_name == "ups.vendor.match":
             return {
@@ -550,6 +556,7 @@ def test_discover_vendor_match_enrichment_node_discover_report_and_ups_id_valida
 
     # 容错：ups.vendor.match 抛错不阻断 host discover
     def failing_vendor_match(target_plugin_id: str, api_name: str, payload=None):
+        """ups.vendor.match 抛错，验证发现流程容错降级。"""
         if api_name == "ups.vendor.match":
             raise RuntimeError("ups-core unavailable")
         return orig_call_api(target_plugin_id, api_name, payload)

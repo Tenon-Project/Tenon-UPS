@@ -1,4 +1,4 @@
-"""UPS Core HTTP API routes, audit actions, and frontend component declarations."""
+"""UPS Core HTTP API 路由、审计动作与前端组件声明。"""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -100,16 +100,28 @@ from .services.vendor_service import (
 
 @plugin.route("recovery", methods=["GET"], required_permission=PERM_VIEW)
 def route_recovery(ctx: PluginContext, request: object, **_kwargs: object) -> object:
+    """列出当前进行中的节点上电恢复动作。"""
     return api_success(data=list_recovery(ctx))
 
 
 @plugin.audit_action("ups_core.recovery", description="节点上电恢复")
 def _audit_recovery() -> None:
+    """声明「节点上电恢复」审计动作（由恢复服务落审计）。"""
     return None
 
 
 @plugin.route("recovery/<str:action_id>/retry", methods=["POST"], required_permission=PERM_POLICY)
 def route_recovery_retry(ctx: PluginContext, request: object, action_id: str, **_kwargs: object) -> object:
+    """按版本号 CAS 重试一次失败的节点上电恢复动作。
+
+    Args:
+        ctx: 插件上下文。
+        request: HTTP 请求对象，需携带 JSON 版本号。
+        action_id: 恢复动作 ID。
+
+    Returns:
+        统一 API 响应；重试成功时携带最新恢复状态。
+    """
     actor = _actor_user_id(ctx)
     if actor is None:
         return api_error(message="当前用户身份不可用", code="PERMISSION_DENIED", http_status=403)
@@ -127,6 +139,7 @@ def route_recovery_retry(ctx: PluginContext, request: object, action_id: str, **
 
 
 def _actor_user_id(ctx: PluginContext) -> int | None:
+    """读取当前登录用户 ID；无法识别身份时返回 None。"""
     try:
         profile = ctx.users.get_current_profile()
         return int(profile.user_id)
@@ -135,6 +148,15 @@ def _actor_user_id(ctx: PluginContext) -> int | None:
 
 
 def _idempotency_key_from_request(request: object, *parts: object) -> str:
+    """推导幂等键：优先取 Idempotency-Key 请求头，否则对操作要素做 SHA-256 摘要。
+
+    Args:
+        request: HTTP 请求对象。
+        *parts: 参与摘要的操作要素（操作名、用户、资源等）。
+
+    Returns:
+        最长 128 字符的幂等键字符串。
+    """
     try:
         headers = request.headers
     except AttributeError:
@@ -148,6 +170,7 @@ def _idempotency_key_from_request(request: object, *parts: object) -> str:
 
 
 def _request_has_body(request: object) -> bool:
+    """判断请求是否携带非空 body。"""
     try:
         return bool(request.body)
     except AttributeError:
@@ -155,6 +178,11 @@ def _request_has_body(request: object) -> bool:
 
 
 def _load_json_safe(request: object) -> tuple[object | None, object | None]:
+    """安全解析请求 JSON body。
+
+    Returns:
+        二元组 `(解析结果, None)` 或 `(None, 400 错误响应)`。
+    """
     try:
         return (RequestLoadJson(request), None)
     except Exception as exc:
@@ -169,6 +197,17 @@ def _load_json_safe(request: object) -> tuple[object | None, object | None]:
 
 
 def _handle_domain_error(exc: Exception) -> object:
+    """把 UPS 领域异常统一映射为 API 错误响应。
+
+    Args:
+        exc: 捕获到的领域异常。
+
+    Returns:
+        对应语义的 4xx 错误响应。
+
+    Raises:
+        Exception: 未识别的异常原样抛出。
+    """
     if isinstance(exc, ValidationInputError):
         return api_error(
             message=str(exc),
@@ -199,56 +238,67 @@ def _handle_domain_error(exc: Exception) -> object:
 
 @plugin.audit_action(AUDIT_UPS_CREATE, description="添加 UPS 设备与接入配置")
 def _audit_ups_create() -> None:
+    """声明「添加 UPS 设备」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_UPS_UPDATE, description="更新 UPS 设备或接入配置")
 def _audit_ups_update() -> None:
+    """声明「更新 UPS 设备」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_UPS_DELETE, description="删除 UPS 设备")
 def _audit_ups_delete() -> None:
+    """声明「删除 UPS 设备」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_UPS_CAPABILITY_REFRESH, description="刷新 UPS 设备能力集合")
 def _audit_ups_capability_refresh() -> None:
+    """声明「刷新 UPS 能力集合」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_UPS_INSTCMD, description="执行 UPS 瞬间控制指令")
 def _audit_ups_instcmd() -> None:
+    """声明「执行 UPS 控制指令」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_UPS_EVENT_ACK, description="确认 UPS 告警事件")
 def _audit_ups_event_ack() -> None:
+    """声明「确认 UPS 告警事件」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_POWER_FEED_CHANGE, description="变更 UPS 供电拓扑连接")
 def _audit_power_feed_change() -> None:
+    """声明「变更供电拓扑连接」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_NODE_REQ_UPDATE, description="更新节点电源需求与依赖拓扑")
 def _audit_node_req_update() -> None:
+    """声明「更新节点电源需求」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_POLICY_CHANGE, description="变更 UPS 保护联动策略")
 def _audit_policy_change() -> None:
+    """声明「变更保护联动策略」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_PROTECTION_RUN, description="触发 UPS 自动保护策略运行")
 def _audit_protection_run() -> None:
+    """声明「触发保护策略运行」审计动作。"""
     return None
 
 
 @plugin.audit_action(AUDIT_PROTECTION_CANCEL, description="取消待执行的 UPS 保护动作")
 def _audit_protection_cancel() -> None:
+    """声明「取消保护动作」审计动作。"""
     return None
 
 
@@ -466,6 +516,16 @@ def route_device_instcmd(ctx: PluginContext, request: object, ups_id: str, **_kw
 
 @plugin.route("devices/<str:ups_id>/commands", methods=["GET"], required_permission=PERM_CONTROL)
 def route_device_commands(ctx: PluginContext, request: object, ups_id: str, **_kwargs: object) -> object:
+    """分页列出单台 UPS 最近的手动控制指令执行记录。
+
+    Args:
+        ctx: 插件上下文。
+        request: HTTP 请求对象，不允许携带额外查询参数。
+        ups_id: UPS 设备 ID。
+
+    Returns:
+        统一 API 响应，含记录列表与总数。
+    """
     from src.plugin_sdk.data import DataFilter, DataQuery, DataSort
     try:
         clean_id = validate_ups_id_param(ups_id)

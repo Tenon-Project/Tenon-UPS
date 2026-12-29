@@ -341,6 +341,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
         received_commands: list[str] = []
 
         def handler(conn: socket.socket) -> None:
+            """伪 NUT 服务端：按命令回放认证、LIST 与 INSTCMD 响应。"""
             buf = b""
             conn.settimeout(2.0)
             while True:
@@ -410,6 +411,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
     def test_socket_transport_line_length_and_timeout(self) -> None:
         """验证传输层强制单行长度上限，且读取停滞时抛出 NutTimeoutError。"""
         def long_handler(conn: socket.socket) -> None:
+            """发送超过单行长度上限的 VAR 响应，触发 NutLineTooLongError。"""
             conn.recv(4096)
             conn.sendall(b'VAR dummy ups.model "' + (b"A" * 300) + b'"\n')
 
@@ -426,6 +428,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
         hold = threading.Event()
 
         def slow_handler(conn: socket.socket) -> None:
+            """读走请求后保持静默，制造读取停滞以触发 NutTimeoutError。"""
             conn.recv(4096)
             hold.wait(timeout=2.0)
 
@@ -443,6 +446,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
     def test_socket_transport_starttls_modes(self) -> None:
         """验证 optional 模式容忍服务端未配置 TLS、required 模式拒绝，且非 TLS 数据握手失败。"""
         def not_configured_handler(conn: socket.socket) -> None:
+            """对 STARTTLS 回复 FEATURE-NOT-CONFIGURED，模拟服务端未启用 TLS。"""
             buf = b""
             while True:
                 chunk = conn.recv(4096)
@@ -477,6 +481,7 @@ class TestSocketNutTransportIntegration(unittest.TestCase):
             s2.close()
 
         def bad_tls_handler(conn: socket.socket) -> None:
+            """STARTTLS 应答后发送非 TLS 数据，模拟握手数据损坏。"""
             conn.recv(4096)
             conn.sendall(b"OK STARTTLS\n")
             conn.sendall(b"NOT_A_TLS_RECORD\n")

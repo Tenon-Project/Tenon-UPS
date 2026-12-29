@@ -457,19 +457,25 @@ class DriverPort(Protocol):
     """UPS 驱动插件跨插件标准端口契约。"""
 
     def capabilities(self) -> DriverCapability:
+        """返回驱动自身的能力声明。"""
         ...
 
     def discover(self, request: DriverDiscoverRequest) -> DriverDiscoverResult:
+        """按请求发现可用 UPS 设备。"""
         ...
 
     def apply_config(self, target: DriverTarget, *, remove: bool = False) -> DriverApplyConfigResult:
+        """下发驱动配置；remove=True 表示移除配置。"""
         ...
 
     def snapshot(self, target: DriverTarget) -> UpsTelemetrySnapshot:
+        """采集一次 UPS 遥测快照。"""
         ...
 
     def instcmd(self, target: DriverTarget, request: DriverInstcmdRequest) -> DriverInstcmdResult:
+        """向 UPS 下发瞬间控制命令（instcmd）。"""
         ...
 
     def probe_capabilities(self, target: DriverTarget) -> DriverCapabilityReport:
+        """探测 UPS 的变量、instcmd 与可写变量能力。"""
         ...

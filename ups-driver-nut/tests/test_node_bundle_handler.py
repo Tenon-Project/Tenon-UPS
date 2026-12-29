@@ -385,6 +385,7 @@ def test_node_probe_capabilities_and_sandbox_validation(tmp_path: Path) -> None:
             asyncio.run(plugin.handle_probe_capabilities(bad_payload))
 
     def probe_responder(kw: dict[str, Any]) -> dict[str, Any]:
+        """按被调用的 NUT 二进制返回伪造的 upsc/upscmd/upsrw 标准输出。"""
         argv = kw["argv"]
         bin_path = argv[0]
         if bin_path.endswith("bin/upsc"):
