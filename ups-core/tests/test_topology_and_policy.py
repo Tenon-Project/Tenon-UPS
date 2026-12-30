@@ -22,6 +22,21 @@ redundancy_svc = load_plugin_module("ups-core", "services/redundancy_service")
 contracts = load_plugin_module("ups-core", "contracts/__init__")
 
 
+def test_recent_policy_runs_preserves_quiet_policy_cooldown(ups_host):
+    _, ctx = ups_host
+    repo = ctx.data.repository("ProtectionRun")
+    ups, quiet, busy = (str(uuid4()) for _ in range(3))
+    for i in range(13):
+        repo.create(CreateRecord({
+            "ups_id": ups, "policy_id": quiet if not i else busy,
+            "state": "pending", "trigger_reason": "test", "context_json": {},
+        }), idempotency_key=f"history-{i}")
+    result = policy_svc._recent_policy_runs(repo, ups, (quiet, busy))
+    assert len(result[quiet]) == 1
+    assert len(result[busy]) == 5
+    assert all(item.fields["policy_id"] == busy for item in result[busy])
+
+
 @pytest.mark.parametrize("queue_failure", [False, True])
 def test_cancelled_run_lease_cleanup_survives_lost_queue(ups_host, monkeypatch, queue_failure):
     """校验取消保护运行后的租约清理不依赖队列，队列丢失与临时失败下仍能收敛。"""

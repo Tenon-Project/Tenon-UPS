@@ -588,6 +588,7 @@ database_models:
         - enabled
         - created_by_id
       filters:
+        id: [in]
         name: [eq, contains, startswith]
         vendor_id: [eq]
         summary_status: [eq, in]
@@ -798,7 +799,7 @@ database_models:
       operations: [get, list, create, update, delete]
       readable_fields: [id, node_uuid, min_supplies, priority, depends_on_json, shutdown_seconds, recovery_method, recovery_params_json, version, created_at, updated_at]
       writable_fields: [node_uuid, min_supplies, priority, depends_on_json, shutdown_seconds, recovery_method, recovery_params_json]
-      filters: { node_uuid: [eq], recovery_method: [eq] }
+      filters: { node_uuid: [eq, in], recovery_method: [eq] }
       ordering: [id, priority, node_uuid]
       max_page_size: 500
       scope: { kind: plugin }
@@ -865,7 +866,7 @@ database_models:
       operations: [get, list, create, update, delete]
       readable_fields: [id, policy_id, order_index, trigger_expr_json, action_kind, action_params_json, require_approval, enabled, version, created_at, updated_at]
       writable_fields: [policy_id, order_index, trigger_expr_json, action_kind, action_params_json, require_approval, enabled]
-      filters: { policy_id: [eq], enabled: [eq] }
+      filters: { policy_id: [eq, in], enabled: [eq] }
       ordering: [order_index, id]
       max_page_size: 200
       scope: { kind: plugin }
@@ -891,7 +892,7 @@ database_models:
       operations: [get, list, create, update, delete]
       readable_fields: [id, policy_id, ups_id, state, trigger_reason, context_json, started_at, finished_at, version, created_at, updated_at]
       writable_fields: [policy_id, ups_id, state, trigger_reason, context_json, finished_at]
-      filters: { policy_id: [eq], ups_id: [eq], state: [eq, in] }
+      filters: { policy_id: [eq, in], ups_id: [eq], state: [eq, in] }
       ordering: [started_at, id]
       max_page_size: 200
       scope: { kind: plugin }

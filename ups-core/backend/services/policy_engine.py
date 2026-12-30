@@ -1554,6 +1554,31 @@ def _execute_due_actions_for_run(
             _report_approval_result(action, state)
 
 
+def _recent_policy_runs(repository, ups_id, policy_ids):
+    recent = {key: [] for key in policy_ids}
+    order = (DataSort("started_at", "desc"), DataSort("id", "asc"))
+    fields = ("policy_id", "started_at", "state")
+
+    def read(ids, size):
+        return repository.list(DataQuery(
+            filters=(DataFilter("policy_id", "in", ids), DataFilter("ups_id", "eq", ups_id)),
+            ordering=order, select=fields, page_size=size,
+        ))
+
+    for start in range(0, len(policy_ids), 40):
+        group = policy_ids[start:start + 40]
+        page = read(group, 5 * len(group))
+        for row in page.records:
+            entries = recent[str(row.fields["policy_id"])]
+            if len(entries) < 5:
+                entries.append(row)
+        if page.total > len(page.records):
+            for key in group:
+                if len(recent[key]) < 5:
+                    recent[key] = list(read((key,), 5).records)
+    return recent
+
+
 def evaluate_protection_on_snapshot(
     ctx: PluginContext,
     *,
@@ -1602,22 +1627,29 @@ def evaluate_protection_on_snapshot(
     if not matching_policies:
         return []
 
-    devices = read_all(ctx.data.repository("UpsDevice"), DataQuery(page=1, page_size=100)).records
-    conns = read_all(ctx.data.repository("UpsConnection"), DataQuery(page=1, page_size=100)).records
-    feeds_all = read_all(ctx.data.repository("PowerFeed"), DataQuery(page=1, page_size=100)).records
-    reqs_all = read_all(ctx.data.repository("NodePowerRequirement"), DataQuery(page=1, page_size=100)).records
-    device_map = {str(d.key.id): d for d in devices}
-    conn_map = {str(c.fields.get("ups_id") or ""): c for c in conns if c.fields.get("ups_id")}
+    def related(model, field, values, *filters):
+        ids = tuple(dict.fromkeys(values))
+        for start in range(0, len(ids), 100):
+            yield from read_all(ctx.data.repository(model), DataQuery(
+                filters=(DataFilter(field, "in", ids[start:start + 100]), *filters),
+                page_size=100,
+            )).records
 
+    direct = related("PowerFeed", "ups_id", (ups_id,), DataFilter("enabled", "eq", True))
+    affected_node_uuids = list(dict.fromkeys(
+        str(feed.fields["node_uuid"]) for feed in direct if feed.fields.get("node_uuid")
+    ))
     feeds_by_node: dict[str, list[RecordDTO]] = {}
-    affected_node_uuids: list[str] = []
-    for f in feeds_all:
-        nu = str(f.fields.get("node_uuid") or "")
-        if nu:
-            feeds_by_node.setdefault(nu, []).append(f)
-            if str(f.fields.get("ups_id") or "") == ups_id and bool(f.fields.get("enabled", True)):
-                if nu not in affected_node_uuids:
-                    affected_node_uuids.append(nu)
+    power_sources = set()
+    for feed in related("PowerFeed", "node_uuid", affected_node_uuids):
+        feeds_by_node.setdefault(str(feed.fields["node_uuid"]), []).append(feed)
+        if feed.fields.get("ups_id"):
+            power_sources.add(str(feed.fields["ups_id"]))
+    devices = related("UpsDevice", "id", sorted(power_sources))
+    conns = related("UpsConnection", "ups_id", sorted(power_sources))
+    reqs_all = related("NodePowerRequirement", "node_uuid", affected_node_uuids)
+    device_map = {str(d.key.id): d for d in devices}
+    conn_map = {str(c.fields["ups_id"]): c for c in conns}
     req_by_node = {str(r.fields.get("node_uuid") or ""): r for r in reqs_all if r.fields.get("node_uuid")}
     safety_margin = read_safety_margin_seconds(ctx)
 
@@ -1637,27 +1669,23 @@ def evaluate_protection_on_snapshot(
             non_redundant_nodes.append(nu)
     ordered_nodes = order_nodes_for_shutdown(node_evals, non_redundant_nodes)
 
-    rules_all = read_all(ctx.data.repository("PolicyRule"), DataQuery(filters=(DataFilter("enabled", "eq", True),), page=1, page_size=100)).records
+    rules_all = related("PolicyRule", "policy_id", (str(p.key.id) for p in matching_policies),
+                        DataFilter("enabled", "eq", True))
     rules_by_policy: dict[str, list[RecordDTO]] = {}
     for r in rules_all:
         rules_by_policy.setdefault(str(r.fields.get("policy_id") or ""), []).append(r)
 
     created_run_ids: list[str] = []
     now_ts = now_dt.timestamp()
+    policy_ids = tuple(str(p.key.id) for p in matching_policies if str(p.key.id) in rules_by_policy)
+    recent = _recent_policy_runs(ctx.data.repository("ProtectionRun"), ups_id, policy_ids)
     for policy in matching_policies:
         policy_id = str(policy.key.id)
         pf = policy.fields
         dry_run = bool(pf.get("dry_run", False))
         cooldown = int(pf.get("cooldown_seconds") if pf.get("cooldown_seconds") is not None else 300)
 
-        existing_runs = ctx.data.repository("ProtectionRun").list(
-            DataQuery(
-                filters=(DataFilter("policy_id", "eq", policy_id), DataFilter("ups_id", "eq", ups_id)),
-                ordering=(DataSort("started_at", "desc"), DataSort("id", "asc")),
-                page=1,
-                page_size=5,
-            )
-        ).records
+        existing_runs = recent.get(policy_id, ())
         skip_due_to_active_or_cooldown = False
         for er in existing_runs:
             est = str(er.fields.get("state") or "")
