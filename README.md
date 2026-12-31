@@ -1,6 +1,6 @@
 # Tenon-UPS
 
-[Tenon](https://github.com/skyfsj/Tenon) 的 UPS 电源监控与断电保护插件组，挂载于主仓 `src/plugins/ups/`，支持宿主直连和节点直连两种部署形态。
+[Tenon](https://github.com/skyfsj/Tenon) 的 UPS 电源监控与断电保护插件组，支持宿主直连与节点直连两种部署形态。
 
 ## 包含插件
 
@@ -40,4 +40,4 @@ DJANGO_SETTINGS_MODULE=Tenon.settings DEBUG=True SKIP_READY_DB_ACCESS=1 \
 
 ## 许可证
 
-源自原开源项目 ServerManager，本插件组全部源码统一采用 **GNU General Public License v3.0 (GPL-3.0)** 协议，详见 [LICENSE](./LICENSE)。
+沿用上游 ServerManager 的 **GPL-3.0** 协议，详见 [LICENSE](./LICENSE)。
