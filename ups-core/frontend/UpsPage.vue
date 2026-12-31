@@ -226,7 +226,7 @@
                   {{ powerSourceLabel(item.powerSource) }}
                 </v-chip>
               </td>
-              <td style="min-width: 96px">
+              <td>
                 <span v-if="item.batteryCharge !== null && item.batteryCharge !== undefined">
                   {{ Number(item.batteryCharge).toFixed(0) }}%
                 </span>
@@ -251,7 +251,7 @@
                 </v-chip>
               </td>
               <td>{{ item.suppliedNodeCount ?? 0 }}</td>
-              <td class="text-right" @click.stop>
+              <td class="text-right ups-device-table__actions" @click.stop>
                 <v-btn v-if="canOperate" :aria-label="`编辑 ${item.name}`" icon="mdi-pencil-outline" size="x-small" variant="text" @click="openEditDialog(item)" />
                 <v-btn v-if="canOperate" :aria-label="`刷新 ${item.name} 能力`" icon="mdi-refresh-circle" size="x-small" variant="text" @click="refreshCapabilities(item.id)" />
                 <v-btn v-if="canOperate" :aria-label="`删除 ${item.name}`" icon="mdi-delete-outline" size="x-small" variant="text" color="error" @click="askDelete(item)" />
@@ -1705,6 +1705,36 @@ export default {
 
 .ups-table-row {
   cursor: pointer;
+}
+
+/* Keep compact values and actions intact; scroll the table on narrow screens. */
+.ups-device-table {
+  block-size: auto;
+  max-block-size: var(--sm-page-table-height, max(280px, calc(100dvh - 280px)));
+}
+.ups-device-table :deep(table) {
+  min-inline-size: 1020px;
+}
+.ups-device-table :deep(.v-table__wrapper > table > :is(thead, tbody) > tr > :is(th, td)) {
+  padding-inline: 10px;
+}
+.ups-device-table :deep(th),
+.ups-device-table :deep(td:not(:nth-child(2)):not(:nth-child(3))) {
+  white-space: nowrap;
+}
+.ups-device-table :deep(td:nth-child(2)) {
+  min-inline-size: 128px;
+}
+.ups-device-table :deep(td:nth-child(3)) {
+  min-inline-size: 200px;
+  overflow-wrap: anywhere;
+}
+.ups-device-table :deep(.v-table__wrapper) {
+  flex: 1 1 auto;
+  overflow-x: auto;
+}
+.ups-device-table__actions {
+  min-inline-size: 112px;
 }
 
 .ups-list-border {
