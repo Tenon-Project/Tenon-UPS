@@ -1,6 +1,6 @@
 # Tenon-UPS
 
-[Tenon](https://github.com/skyfsj/Tenon) 的 UPS 电源监控与断电保护插件组，支持宿主直连与节点直连两种部署形态。
+[Tenon](https://github.com/Tenon-Project/Tenon) 的 UPS 电源监控与断电保护插件组，支持宿主直连与节点直连两种部署形态。
 
 ## 包含插件
 
