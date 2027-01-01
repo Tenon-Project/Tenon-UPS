@@ -175,6 +175,9 @@ class InMemoryTelemetryClient:
             )
         return len(samples)
 
+    def enqueue_metrics(self, stream: str, samples: tuple, *, project_id: str = "") -> int:
+        return self.write_metrics(stream, samples, project_id=project_id)
+
     def query(self, super_table: str, *, filters: tuple = (), time_range=None, aggregation=None):
         """按实体、数据流与时间范围过滤已写入的采样点。
 

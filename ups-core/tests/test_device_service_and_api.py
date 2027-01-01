@@ -470,3 +470,60 @@ def test_discover_network_sync_and_node_async_report_flow(ups_host) -> None:
     )
     assert failed_status["data"]["status"] == "failed"
     assert failed_status["data"]["error_code"] == "NODE_OFFLINE"
+
+
+def test_large_device_mode_filter_and_summary_pagination(ups_host, monkeypatch):
+    host, ctx = ups_host
+    devices = ctx.data.repository("UpsDevice")
+    connections = ctx.data.repository("UpsConnection")
+    feeds = ctx.data.repository("PowerFeed")
+    expected = set()
+    for index in range(241):
+        device = devices.create(CreateRecord({"name": f"UPS-{index:03d}", "summary_status": "on_battery"}),
+                                idempotency_key=f"bulk-device-{index}")
+        uid = str(device.key.id)
+        connections.create(CreateRecord({"ups_id": uid, "access_mode": "network" if index < 211 else "host"}),
+                           idempotency_key=f"bulk-conn-{index}")
+        feeds.create(CreateRecord({"ups_id": uid, "node_uuid": f"node-{index:03d}", "enabled": True}),
+                     idempotency_key=f"bulk-feed-{index}")
+        if index < 211:
+            expected.add(uid)
+    connections.create(CreateRecord({"ups_id": uid, "access_mode": "host"}), idempotency_key="bulk-duplicate")
+    feeds.create(CreateRecord({"ups_id": uid, "node_uuid": "node-000", "enabled": True}), idempotency_key="bulk-duplicate-feed")
+    feeds.create(CreateRecord({"ups_id": uid, "node_uuid": "disabled-node", "enabled": False}), idempotency_key="bulk-disabled-feed")
+    observed_live = []
+    monkeypatch.setattr(device_svc, "get_or_rebuild_live_state", lambda _ctx, uid: observed_live.append(uid))
+    Filter = load_plugin_module("ups-core", "serializers").UpsListFilter
+    result = device_svc.list_ups_devices(ctx, Filter(access_mode="network", page=11, page_size=20))
+    assert result["total"] == 211
+    assert len(result["items"]) == 11
+    assert result["summary"] == {"total": 241, "onBatteryCount": 241, "alertCount": 241, "affectedNodeCount": 241}
+    assert len(observed_live) == 11
+    assert {item["id"] for item in result["items"]} <= expected
+    host_result = device_svc.list_ups_devices(ctx, Filter(access_mode="host", page=2, page_size=20))
+    assert host_result["total"] == 30
+    assert len(host_result["items"]) == 10
+    tail = device_svc.list_ups_devices(ctx, Filter(access_mode="network", keyword="UPS-000"))
+    assert tail["total"] == 1 and tail["items"][0]["name"] == "UPS-000"
+    empty = device_svc.list_ups_devices(ctx, Filter(access_mode="node"))
+    assert empty["total"] == 0 and empty["items"] == []
+
+
+def test_connection_tail_is_preserved_after_200_connections(ups_host, monkeypatch):
+    _, ctx = ups_host
+    devices = ctx.data.repository("UpsDevice")
+    connections = ctx.data.repository("UpsConnection")
+    first = devices.create(CreateRecord({"name": "First"}), idempotency_key="connection-tail-first")
+    second = devices.create(CreateRecord({"name": "Second"}), idempotency_key="connection-tail-second")
+    for i in range(201):
+        connections.create(CreateRecord({"ups_id": str(first.key.id), "access_mode": "host"}),
+                           idempotency_key=f"connection-tail-{i}")
+    connections.create(CreateRecord({"ups_id": str(second.key.id), "access_mode": "network"}),
+                       idempotency_key="connection-tail-last")
+    monkeypatch.setattr(device_svc, "get_or_rebuild_live_state", lambda *_: None)
+    Filter = load_plugin_module("ups-core", "serializers").UpsListFilter
+    result = device_svc.list_ups_devices(ctx, Filter())
+    by_id = {item["id"]: item for item in result["items"]}
+    assert by_id[str(second.key.id)]["primaryConnection"]["accessMode"] == "network"
+    result = device_svc.list_ups_devices(ctx, Filter(access_mode="network"))
+    assert result["total"] == 1 and result["items"][0]["id"] == str(second.key.id)

@@ -104,3 +104,29 @@ def test_sse_ticket_and_frontend_wire_contract(ups_host) -> None:
     page_src = (Path(__file__).resolve().parents[1] / "frontend" / "UpsPage.vue").read_text(encoding="utf-8")
     assert "payload?.event_type" in page_src
     assert '"ups.status"' in page_src or "'ups.status'" in page_src
+
+
+def test_unavailable_history_does_not_precede_realtime_or_protection(ups_host, monkeypatch):
+    host, ctx = ups_host
+    created = routes.route_devices_create(ctx, host.request("POST", "/devices", data={
+        "name": "History-UPS", "connection": {"access_mode": "host", "driver": "usbhid-ups", "port": "auto"},
+    }))
+    ups_id = created["data"]["id"]
+    order = []
+    policy = load_plugin_module("ups-core", "services/policy_engine")
+    testing = load_plugin_module("ups-core", "services/testing_service")
+    monkeypatch.setattr(device_svc, "publish_ups_status_stream", lambda *a, **k: order.append("stream"))
+    monkeypatch.setattr(device_svc, "_send_alert_notification", lambda *a, **k: order.append("notify"))
+    monkeypatch.setattr(policy, "evaluate_protection_on_snapshot", lambda *a, **k: order.append("protect"))
+    monkeypatch.setattr(testing, "sync_test_result", lambda *a, **k: order.append("test"))
+    def fail(*args, **kwargs):
+        order.append("history")
+        raise ConnectionError("history offline")
+    monkeypatch.setattr(ctx.telemetry, "enqueue_metrics", fail)
+    snapshot = contracts.UpsTelemetrySnapshot(
+        ups_id=ups_id, driver_kind="nut", collected_at=datetime.now(timezone.utc).isoformat(),
+        raw_status="OB LB", variables={"battery.charge": 10.0},
+    )
+    state = device_svc.ingest_telemetry_snapshot(ctx, snapshot)
+    assert state["batteryCharge"] == 10.0
+    assert order == ["stream", "notify", "protect", "test", "history"]

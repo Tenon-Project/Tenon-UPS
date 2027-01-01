@@ -278,22 +278,10 @@ def get_or_rebuild_live_state(ctx: PluginContext, ups_id: str) -> dict[str, obje
     return rebuild_ups_live_state_from_repository(ctx, ups_id)
 
 
-def write_ups_metrics(
-    ctx: PluginContext,
-    snapshot: UpsTelemetrySnapshot,
-    *,
-    health_score: int,
-) -> int:
-    """把 UPS 数值遥测采样批量写入插件通用指标时序流。
-
-    Args:
-        ctx: 插件请求上下文。
-        snapshot: 驱动上报的遥测快照。
-        health_score: 本次计算得到的健康评分，一并落盘。
-
-    Returns:
-        实际写入的采样点数量；无有效数值时返回 0。
-    """
+def _ups_metric_samples(
+    snapshot: UpsTelemetrySnapshot, *, health_score: int,
+) -> tuple[TelemetryMetricSample, ...]:
+    """将 UPS 快照转换为共享的数值采样。"""
     ts_ms = int(parse_snapshot_datetime(snapshot.collected_at).timestamp() * 1000) or int(time.time() * 1000)
     source = f"driver:{snapshot.driver_kind}"[:32]
     v = snapshot.variables
@@ -323,15 +311,19 @@ def write_ups_metrics(
                 timestamp_ms=ts_ms,
             )
         )
-    if not samples:
-        return 0
-    return int(
-        ctx.telemetry.write_metrics(
-            METRIC_STREAM,
-            tuple(samples),
-            project_id=METRIC_PROJECT_ID,
-        )
-    )
+    return tuple(samples)
+
+
+def write_ups_metrics(ctx: PluginContext, snapshot: UpsTelemetrySnapshot, *, health_score: int) -> int:
+    """同步写入 UPS 数值采样，返回实际写入数量。"""
+    samples = _ups_metric_samples(snapshot, health_score=health_score)
+    return int(ctx.telemetry.write_metrics(METRIC_STREAM, samples, project_id=METRIC_PROJECT_ID)) if samples else 0
+
+
+def enqueue_ups_metrics(ctx: PluginContext, snapshot: UpsTelemetrySnapshot, *, health_score: int) -> int:
+    """提交 UPS 历史采样，不等待持久化。"""
+    samples = _ups_metric_samples(snapshot, health_score=health_score)
+    return int(ctx.telemetry.enqueue_metrics(METRIC_STREAM, samples, project_id=METRIC_PROJECT_ID)) if samples else 0
 
 
 def query_ups_trends(

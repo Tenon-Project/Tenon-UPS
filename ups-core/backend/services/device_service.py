@@ -10,6 +10,7 @@ from types import MappingProxyType
 from uuid import uuid4
 
 from src.plugin_sdk import PluginContext
+from src.plugin_sdk.logger import Log
 from src.plugin_sdk.data import (
     CreateRecord,
     DataFilter,
@@ -73,7 +74,7 @@ from .telemetry_service import (
     parse_snapshot_datetime,
     publish_ups_status_stream,
     update_live_state_cache,
-    write_ups_metrics,
+    enqueue_ups_metrics,
 )
 from .vendor_service import match_vendor_identity
 
@@ -401,33 +402,20 @@ def compute_global_summary(ctx: PluginContext) -> dict[str, int]:
         UpsSummaryStatus.STALE.value,
         UpsSummaryStatus.LOST.value,
     ]
-    alert_devices = int(
-        device_repo.count(
-            DataQuery(filters=(DataFilter("summary_status", "in", abnormal_statuses),))
-        )
-    )
-    alert_device_page = device_repo.list(
-        DataQuery(
-            filters=(DataFilter("summary_status", "in", abnormal_statuses),),
-            page=1,
-            page_size=200,
-        )
-    )
+    abnormal = read_all(device_repo, DataQuery(
+        filters=(DataFilter("summary_status", "in", abnormal_statuses),),
+        select=("id",),
+    ))
     affected_nodes: set[str] = set()
-    abnormal_ids = [str(item.key.id) for item in alert_device_page.records]
-    if abnormal_ids:
-        feed_page = read_all(ctx.data.repository("PowerFeed"), DataQuery(
-                filters=(
-                    DataFilter("ups_id", "in", abnormal_ids),
-                    DataFilter("enabled", "eq", True),
-                ),
-                page=1,
-                page_size=100,
-            ))
-        for feed in feed_page.records:
-            node_uuid = str(feed.fields.get("node_uuid") or "")
-            if node_uuid:
-                affected_nodes.add(node_uuid)
+    feed_repo = ctx.data.repository("PowerFeed")
+    abnormal_ids = [str(item.key.id) for item in abnormal.records]
+    for batch in _id_batches(abnormal_ids):
+        feeds = read_all(feed_repo, DataQuery(
+            filters=(DataFilter("ups_id", "in", batch), DataFilter("enabled", "eq", True)),
+            select=("node_uuid",),
+        ))
+        affected_nodes.update(str(feed.fields["node_uuid"]) for feed in feeds.records if feed.fields.get("node_uuid"))
+    alert_devices = abnormal.total
     return {
         "total": total,
         "onBatteryCount": on_battery,
@@ -436,10 +424,62 @@ def compute_global_summary(ctx: PluginContext) -> dict[str, int]:
     }
 
 
+def _id_batches(ids: list[str]):
+    # The host limits a single IN predicate to 200 values.
+    for start in range(0, len(ids), 200):
+        yield ids[start:start + 200]
+
+
+def _device_page(ctx, filters, filter_list):
+    repository = ctx.data.repository("UpsDevice")
+    ordering = (DataSort("created_at", "desc"), DataSort("id", "asc"))
+
+    def query(*, extra=(), page=filters.page, page_size=filters.page_size, select=()):
+        return DataQuery(filters=(*filter_list, *extra), ordering=ordering,
+                         page=page, page_size=page_size, select=select)
+
+    if not filters.access_mode:
+        result = repository.list(query())
+        return result.records, result.total
+
+    connections = read_all(ctx.data.repository("UpsConnection"), DataQuery(
+        filters=(DataFilter("access_mode", "eq", filters.access_mode),),
+        select=("ups_id",),
+    ))
+    ids = sorted({str(row.fields["ups_id"]) for row in connections.records if row.fields.get("ups_id")})
+    if not ids:
+        return (), 0
+    if len(ids) <= 200:
+        result = repository.list(query(extra=(DataFilter("id", "in", ids),)))
+        return result.records, result.total
+
+    # Only fetch lightweight ordered keys while merging the SDK's bounded IN queries.
+    candidates = []
+    for batch in _id_batches(ids):
+        candidates.extend(read_all(repository, query(
+            extra=(DataFilter("id", "in", batch),), select=("created_at",),
+        )).records)
+
+    def created_at(row):
+        value = row.fields.get("created_at")
+        if not isinstance(value, datetime):
+            value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+    candidates.sort(key=lambda row: str(row.key.id))
+    candidates.sort(key=created_at, reverse=True)
+    start = (filters.page - 1) * filters.page_size
+    page_ids = [str(row.key.id) for row in candidates[start:start + filters.page_size]]
+    if not page_ids:
+        return (), len(candidates)
+    records = repository.list(query(extra=(DataFilter("id", "in", page_ids),), page=1))
+    return records.records, len(candidates)
+
+
 def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, object]:
     """分页查询 UPS 设备列表，附带实时缓存状态、接入连接与受供电节点数。
 
-    按接入方式筛选时改为一次性取满候选集，避免跨页过滤导致结果不完整。
+    接入方式先通过连接记录筛选，设备分页后才加载实时状态与连接详情。
 
     Args:
         ctx: 插件请求上下文。
@@ -458,29 +498,16 @@ def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, ob
     if filters.keyword:
         filter_list.append(DataFilter("name", "contains", filters.keyword))
 
-    query_page_size = filters.page_size if not filters.access_mode else 200
-    query_page = filters.page if not filters.access_mode else 1
-    page_dto = ctx.data.repository("UpsDevice").list(
-        DataQuery(
-            filters=tuple(filter_list),
-            ordering=(DataSort("created_at", "desc"), DataSort("id", "asc")),
-            page=query_page,
-            page_size=query_page_size,
-        )
-    )
-    ups_ids = [str(item.key.id) for item in page_dto.records]
+    devices, total = _device_page(ctx, filters, filter_list)
+    ups_ids = [str(item.key.id) for item in devices]
     conn_by_ups: dict[str, list[dict[str, object]]] = {uid: [] for uid in ups_ids}
     nodes_by_ups: dict[str, set[str]] = {uid: set() for uid in ups_ids}
 
     if ups_ids:
-        conn_page = ctx.data.repository("UpsConnection").list(
-            DataQuery(
-                filters=(DataFilter("ups_id", "in", ups_ids),),
-                ordering=(DataSort("created_at", "asc"),),
-                page=1,
-                page_size=200,
-            )
-        )
+        conn_page = read_all(ctx.data.repository("UpsConnection"), DataQuery(
+            filters=(DataFilter("ups_id", "in", ups_ids),),
+            ordering=(DataSort("created_at", "asc"),),
+        ))
         for conn in conn_page.records:
             uid = str(conn.fields.get("ups_id") or "")
             if uid in conn_by_ups:
@@ -501,12 +528,9 @@ def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, ob
                 nodes_by_ups[uid].add(node_uuid)
 
     items: list[dict[str, object]] = []
-    for device in page_dto.records:
+    for device in devices:
         uid = str(device.key.id)
         conns = conn_by_ups.get(uid, [])
-        if filters.access_mode:
-            if not any(c["accessMode"] == filters.access_mode for c in conns):
-                continue
         live_state = get_or_rebuild_live_state(ctx, uid)
         items.append(
             _serialize_device_summary(
@@ -516,12 +540,6 @@ def list_ups_devices(ctx: PluginContext, filters: UpsListFilter) -> dict[str, ob
                 supplied_node_count=len(nodes_by_ups.get(uid, set())),
             )
         )
-
-    total = page_dto.total
-    if filters.access_mode:
-        total = len(items)
-        start = (filters.page - 1) * filters.page_size
-        items = items[start : start + filters.page_size]
 
     return {
         "items": items,
@@ -1595,9 +1613,6 @@ def ingest_telemetry_snapshot(
         poll_interval=poll_interval,
         stale_multiplier=stale_multiplier,
     )
-    if snapshot.comm_ok:
-        write_ups_metrics(ctx, snapshot, health_score=health_score)
-
     publish_ups_status_stream(
         ctx,
         "ups.status",
@@ -1656,6 +1671,12 @@ def ingest_telemetry_snapshot(
     from .testing_service import sync_test_result
 
     sync_test_result(ctx, snapshot.ups_id, now=now_dt)
+
+    if snapshot.comm_ok:
+        try:
+            enqueue_ups_metrics(ctx, snapshot, health_score=health_score)
+        except Exception as exc:
+            Log.warning(f"UPS 历史指标提交失败: {type(exc).__name__}")
 
     return live_state
 
